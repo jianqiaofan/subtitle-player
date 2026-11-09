@@ -3,11 +3,12 @@ from __future__ import annotations
 import os
 from pathlib import Path
 
-from PyQt6.QtCore import QTimer, QUrl, pyqtSignal
+from PyQt6.QtCore import Qt, QTimer, QUrl, pyqtSignal
 from PyQt6.QtGui import QDesktopServices, QDragEnterEvent, QDropEvent
 from PyQt6.QtWidgets import (
     QAbstractItemView,
     QComboBox,
+    QDialog,
     QFileDialog,
     QGroupBox,
     QHBoxLayout,
@@ -26,7 +27,14 @@ from PyQt6.QtWidgets import (
     QWidget,
 )
 
-from core.app_paths import default_model_files, is_frozen, models_dir
+from core.app_paths import (
+    MODEL_DOWNLOAD_BAIDU,
+    MODEL_DOWNLOAD_BAIDU_CODE,
+    MODEL_DOWNLOAD_PAGE,
+    default_model_files,
+    is_frozen,
+    models_dir,
+)
 from core.config import (
     INFERENCE_DEVICE_OPTIONS,
     LANGUAGE_OPTIONS,
@@ -95,10 +103,15 @@ class TranscribeWindow(QMainWindow):
         row_model.addWidget(self.model_combo)
         self.model_edit = QLineEdit()
         self.model_edit.setPlaceholderText("选择 .bin 模型。默认目录没有模型时，请点浏览指定路径")
-        row_model.addWidget(self.model_edit, stretch=1)
+        self.model_edit.setMaximumWidth(280)
+        row_model.addWidget(self.model_edit)
         browse_model = QPushButton("浏览")
         browse_model.clicked.connect(self._browse_model)
         row_model.addWidget(browse_model)
+        download_btn = QPushButton("模型下载")
+        download_btn.setToolTip("查看模型下载地址和文件名")
+        download_btn.clicked.connect(self._show_model_download)
+        row_model.addWidget(download_btn)
 
         row_model.addWidget(QLabel("线程数"))
         self.threads_spin = QSpinBox()
@@ -107,6 +120,7 @@ class TranscribeWindow(QMainWindow):
         self.threads_spin.setValue(0)
         self.threads_spin.setToolTip("0 表示自动使用 CPU 核心数")
         row_model.addWidget(self.threads_spin)
+        row_model.addStretch()
         layout.addLayout(row_model)
 
         row_device = QHBoxLayout()
@@ -163,6 +177,44 @@ class TranscribeWindow(QMainWindow):
 
         self._load_settings_to_ui()
         return group
+
+    def _show_model_download(self) -> None:
+        dialog = QDialog(self)
+        dialog.setWindowTitle("模型下载")
+        dialog.setStyleSheet(
+            DARK_STYLE
+            + """
+QLabel#modelDownloadBody { color: #f3f3f3; font-size: 13px; }
+QLabel#modelDownloadBody a { color: #8ecaff; }
+"""
+        )
+        dialog.setMinimumWidth(560)
+        layout = QVBoxLayout(dialog)
+        layout.setContentsMargins(16, 16, 16, 16)
+        body = QLabel()
+        body.setObjectName("modelDownloadBody")
+        body.setWordWrap(True)
+        body.setTextFormat(Qt.TextFormat.RichText)
+        body.setTextInteractionFlags(Qt.TextInteractionFlag.TextBrowserInteraction)
+        body.setOpenExternalLinks(True)
+        body.setText(
+            "还没有模型时，可在此下载：<br>"
+            f'Hugging Face：<a href="{MODEL_DOWNLOAD_PAGE}">{MODEL_DOWNLOAD_PAGE}</a><br>'
+            f'百度网盘：<a href="{MODEL_DOWNLOAD_BAIDU}">{MODEL_DOWNLOAD_BAIDU}</a>'
+            f"　提取码：{MODEL_DOWNLOAD_BAIDU_CODE}<br><br>"
+            "下载后把文件放进程序目录的 models 文件夹，并命名为 "
+            "win系统模型最小.bin（ggml-tiny.bin）、"
+            "win系统模型中等.bin（ggml-medium.bin）、"
+            "win系统模型最大.bin（ggml-large-v3.bin）。"
+        )
+        layout.addWidget(body)
+        buttons = QHBoxLayout()
+        buttons.addStretch()
+        close_btn = QPushButton("关闭")
+        close_btn.clicked.connect(dialog.accept)
+        buttons.addWidget(close_btn)
+        layout.addLayout(buttons)
+        dialog.exec()
 
     def _build_file_group(self) -> QGroupBox:
         group = QGroupBox("文件列表（支持拖拽）")

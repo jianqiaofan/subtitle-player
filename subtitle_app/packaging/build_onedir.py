@@ -31,7 +31,18 @@ README = """字幕播放器（CPU 转字幕）
   win系统模型中等.bin
   win系统模型最大.bin
 
-如果 models 文件夹里没有这三个文件，打开「音视频转字幕」，点击「浏览」指定你自己的 .bin 模型路径。
+如果 models 文件夹里没有这三个文件，可在此下载：
+Hugging Face：
+https://huggingface.co/ggerganov/whisper.cpp/tree/main
+百度网盘（提取码 k8sv）：
+https://pan.baidu.com/s/1l4I5hWKrLvQ73JpDsutN8g?pwd=k8sv
+
+下载后放进 models，并命名为：
+  win系统模型最小.bin（官方 ggml-tiny.bin）
+  win系统模型中等.bin（官方 ggml-medium.bin）
+  win系统模型最大.bin（官方 ggml-large-v3.bin）
+
+也可以在「音视频转字幕」里点击「浏览」指定你自己的 .bin 模型路径。
 
 请不要把别人的 config.json 拷过来。第一次启动会在本目录生成新的 config.json，API 密钥请在程序里自己填写。
 """

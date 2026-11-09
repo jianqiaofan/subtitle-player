@@ -10,6 +10,11 @@ WHISPER_MODEL_FILES = (
     "win系统模型中等.bin",
     "win系统模型最大.bin",
 )
+
+# 三个文件对应官方 ggml-tiny.bin、ggml-medium.bin、ggml-large-v3.bin。
+MODEL_DOWNLOAD_PAGE = "https://huggingface.co/ggerganov/whisper.cpp/tree/main"
+MODEL_DOWNLOAD_BAIDU = "https://pan.baidu.com/s/1l4I5hWKrLvQ73JpDsutN8g?pwd=k8sv"
+MODEL_DOWNLOAD_BAIDU_CODE = "k8sv"
 _PREFERRED_MODEL_ORDER = (
     "win系统模型中等.bin",
     "win系统模型最大.bin",

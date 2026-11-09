@@ -179,6 +179,9 @@ QLabel#hintLabel {
     color: #aaaaaa;
     font-size: 12px;
 }
+QLabel#hintLabel a {
+    color: #8ecaff;
+}
 QLabel#settingsFieldLabel {
     color: #ffffff;
 }

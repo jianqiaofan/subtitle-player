@@ -428,6 +428,9 @@ class PlayerWindow(QMainWindow):
         self._edit_generation = 0
         self._sync_prompted_generation = 0
         self._playback_session_open = False
+        self._update_busy = False
+        self._update_auto_started = False
+        self._closing_for_update = False
 
         self.setWindowTitle("字幕播放器")
         self.setMinimumSize(1000, 640)
@@ -639,6 +642,8 @@ class PlayerWindow(QMainWindow):
         settings_menu.addSeparator()
         action_cloud_account = settings_menu.addAction("用户设置")
         action_cloud_account.triggered.connect(self._open_cloud_account_settings)
+        self._action_check_update = settings_menu.addAction("检查更新")
+        self._action_check_update.triggered.connect(self._check_for_update)
         self._settings_menu = settings_menu
 
         settings_btn = self._create_toolbar_menu_button(
@@ -5712,7 +5717,28 @@ class PlayerWindow(QMainWindow):
                 break
         event.acceptProposedAction()
 
+    def showEvent(self, event) -> None:
+        super().showEvent(event)
+        if self._update_auto_started or not is_frozen():
+            return
+        self._update_auto_started = True
+        QTimer.singleShot(0, self._check_for_update_auto)
+
+    def _check_for_update_auto(self) -> None:
+        from gui.app_update_ui import run_update_check
+
+        run_update_check(self, self._action_check_update, automatic=True)
+
+    def _check_for_update(self) -> None:
+        from gui.app_update_ui import run_update_check
+
+        run_update_check(self, self._action_check_update, automatic=False)
+
     def closeEvent(self, event) -> None:
+        if self._closing_for_update:
+            self._player.stop()
+            super().closeEvent(event)
+            return
         answer = QMessageBox.question(
             self,
             "退出确认",

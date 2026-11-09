@@ -15,6 +15,7 @@ from app import __app_name__, __version__
 from app.core.queue import TaskQueue
 from app.core.settings import Settings
 from app.core.task import DownloadTask, TaskStatus
+from app.ui.page_range_dialog import PageRangeDialog
 from app.ui.settings_dialog import SettingsDialog
 
 _subtitle_app_root = Path(__file__).resolve().parents[3]
@@ -113,7 +114,7 @@ class MainWindow(ctk.CTk):
         self.url_entry = ctk.CTkEntry(
             bar,
             textvariable=self.url_var,
-            placeholder_text="粘贴视频链接，然后点「解析单视频」或「解析合集」…",
+            placeholder_text="粘贴视频链接。单集、合集、分P 分别点右侧按钮…",
             height=40,
             font=ctk.CTkFont(size=14),
             fg_color=COLORS["panel"],
@@ -131,6 +132,11 @@ class MainWindow(ctk.CTk):
             bar, text="解析合集", width=110, height=40,
             fg_color="#134e4a", hover_color=COLORS["accent"],
             command=self._parse_collection,
+        ).pack(side="left", padx=(0, 6))
+        ctk.CTkButton(
+            bar, text="解析分P", width=110, height=40,
+            fg_color="#1e3a5f", hover_color="#245080",
+            command=self._parse_page_range,
         ).pack(side="left")
 
         # toolbar for table
@@ -237,7 +243,7 @@ class MainWindow(ctk.CTk):
         self.log_box.configure(state="disabled")
         self._append_log(f"{__app_name__} v{__version__} 已启动")
         self._append_log("引擎: yt-dlp · 界面: CustomTkinter · 仅供学习与合法用途")
-        self._append_log("单集用「解析单视频」，整集用「解析合集」")
+        self._append_log("单集用「解析单视频」，合集用「解析合集」，同一稿件的分P用「解析分P」")
 
     def _on_console_visibility_changed(self, visible: bool) -> None:
         def apply() -> None:
@@ -350,6 +356,21 @@ class MainWindow(ctk.CTk):
     def _parse_collection(self) -> None:
         """解析合集并展开为多个任务（相当于原勾选「下载整个合集」）。"""
         self._add_urls(want_collection=True)
+
+    def _parse_page_range(self) -> None:
+        """按起止链接补齐同一 BV 的分 P，再逐集解析。"""
+        dialog = PageRangeDialog(self)
+        self.wait_window(dialog)
+        urls = list(dialog.urls)
+        if not urls:
+            return
+        auto = bool(self.settings.get("auto_download_after_parse"))
+        for url in urls:
+            task = self.queue.add_url(url, auto_start=False)
+            self._append_log(f"已添加: {url}")
+            if auto:
+                self._schedule_auto_start(task.id)
+        self._append_log(f"已补齐分P，共 {len(urls)} 集")
 
     def _add_urls(self, *, want_collection: bool) -> None:
         raw = self.url_var.get().strip()

@@ -5,8 +5,12 @@ import re
 import urllib.error
 import urllib.request
 from typing import Any
+from urllib.parse import parse_qs, urlparse
 
 _BV_RE = re.compile(r"BV[\w]+", re.I)
+_URL_RE = re.compile(r"https?://[^\s<>\"']+", re.I)
+# 一次补齐的上限，避免页码填错时把上千条任务灌进列表。
+_MAX_PAGE_SPAN = 500
 _UA = (
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
     "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36"
@@ -16,6 +20,50 @@ _UA = (
 def extract_bvid(url: str) -> str | None:
     m = _BV_RE.search(url or "")
     return m.group(0) if m else None
+
+
+def _first_url(text: str) -> str:
+    m = _URL_RE.search(text or "")
+    return m.group(0) if m else (text or "").strip()
+
+
+def _page_number(url: str) -> int:
+    """B 站分 P 用查询参数 p；省略时播放器打开的是第 1 分 P。"""
+    raw = (parse_qs(urlparse(url).query).get("p") or ["1"])[0]
+    try:
+        page = int(raw)
+    except (TypeError, ValueError) as exc:
+        raise ValueError("分P序号必须是整数") from exc
+    if page < 1:
+        raise ValueError("分P序号必须从 1 开始")
+    return page
+
+
+def expand_bilibili_page_range(start_text: str, end_text: str) -> list[str]:
+    """把同一 BV 的起止链接补成含两端的全部分 P 链接，页码按从小到大排列。"""
+    start_url = _first_url(start_text)
+    end_url = _first_url(end_text)
+    if not start_url or not end_url:
+        raise ValueError("请填写起始链接和结束链接")
+
+    start_bvid = extract_bvid(start_url)
+    end_bvid = extract_bvid(end_url)
+    if not start_bvid or not end_bvid:
+        raise ValueError("请输入两条 B 站视频链接，需要能看到 BV 号")
+    if start_bvid.lower() != end_bvid.lower():
+        raise ValueError("两条链接必须是同一个视频（BV 号相同）")
+
+    start_page = _page_number(start_url)
+    end_page = _page_number(end_url)
+    first, last = sorted((start_page, end_page))
+    count = last - first + 1
+    if count > _MAX_PAGE_SPAN:
+        raise ValueError(f"一次最多补齐 {_MAX_PAGE_SPAN} 集，请缩小起止页码")
+
+    return [
+        f"https://www.bilibili.com/video/{start_bvid}/?p={page}"
+        for page in range(first, last + 1)
+    ]
 
 
 def _http_json(url: str) -> dict[str, Any]:

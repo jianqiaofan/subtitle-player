@@ -4,14 +4,13 @@ from __future__ import annotations
 
 from datetime import datetime, timezone
 
-from PyQt6.QtCore import Qt, QThread, QTimer, pyqtSignal
+from PyQt6.QtCore import Qt, QThread, pyqtSignal
 from PyQt6.QtWidgets import (
     QDialog,
     QHBoxLayout,
     QLabel,
     QListWidget,
     QListWidgetItem,
-    QMenu,
     QMessageBox,
     QPushButton,
     QVBoxLayout,
@@ -19,41 +18,6 @@ from PyQt6.QtWidgets import (
 )
 
 from gui.styles import DARK_STYLE
-
-
-class LeftSubmenu(QMenu):
-    """从父菜单左侧弹出，避免工具菜单贴在窗口右边时子菜单超出屏幕。"""
-
-    def __init__(self, title: str, parent: QWidget | None = None) -> None:
-        super().__init__(title, parent)
-        self._placing = False
-
-    def showEvent(self, event) -> None:
-        super().showEvent(event)
-        QTimer.singleShot(0, self._place_left)
-
-    def _place_left(self) -> None:
-        parent = self.parentWidget()
-        if self._placing or not self.isVisible() or not isinstance(parent, QMenu):
-            return
-        self._placing = True
-        try:
-            rect = parent.actionGeometry(self.menuAction())
-            anchor = parent.mapToGlobal(rect.topLeft())
-            geo = self.frameGeometry()
-            geo.moveTop(anchor.y())
-            geo.moveRight(parent.frameGeometry().left())
-            screen = self.screen().availableGeometry() if self.screen() is not None else None
-            if screen is not None:
-                if geo.left() < screen.left():
-                    geo.moveLeft(screen.left())
-                if geo.bottom() > screen.bottom():
-                    geo.moveBottom(screen.bottom())
-                if geo.top() < screen.top():
-                    geo.moveTop(screen.top())
-            self.move(geo.topLeft())
-        finally:
-            self._placing = False
 
 
 class CloudTask(QThread):

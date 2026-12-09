@@ -37,6 +37,8 @@ for package in (
     "jaconv",
     "pronouncing",
     "certifi",
+    "soundcard",
+    "numpy",
 ):
     try:
         hidden += collect_submodules(package)
@@ -52,6 +54,23 @@ hidden += collect_submodules("app")
 hidden += [
     "gui.player_window",
     "gui.main_window",
+    "gui.home_window",
+    "gui.capture_window",
+    "gui.wave_stage",
+    "core.audio_document",
+    "core.audio_peaks",
+    "core.audio_decode",
+    "core.audio_export",
+    "core.capture_edit",
+    "gui.listening_window",
+    "modules",
+    "modules.base",
+    "modules.player_module",
+    "modules.listening_module",
+    "modules.transcribe_module",
+    "modules.downloader_module",
+    "modules.capture_module",
+    "core.launch_args",
     "app.ui.main_window",
     "app.core.downloader",
     "app.plugins.ytdlp_plugin",

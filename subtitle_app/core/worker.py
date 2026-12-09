@@ -7,8 +7,9 @@ from PyQt6.QtCore import QThread, pyqtSignal
 
 from core.audio import extract_audio
 from core.config import AppConfig
+from core.listening import PLAYABLE_AUDIO_SUFFIXES
 from core.subtitle import write_subtitle_file
-from core.transcriber import transcribe
+from core.transcriber import practice_audio_reference, transcribe, write_words_file
 
 
 class TranscribeWorker(QThread):
@@ -45,6 +46,16 @@ class TranscribeWorker(QThread):
                 self.all_done.emit()
                 return
 
+            if self.config.wav2vec_align:
+                try:
+                    from core.forced_align import prepare_wav2vec_aligner
+
+                    prepare_wav2vec_aligner(self._emit_log)
+                except Exception as exc:
+                    self._emit_log(f"wav2vec 对齐模型加载失败: {exc}")
+                    self.all_done.emit()
+                    return
+
             for index, media_path in enumerate(self.files, start=1):
                 if self._cancelled:
                     self._emit_log("任务已取消。")
@@ -60,12 +71,30 @@ class TranscribeWorker(QThread):
                     self._emit_log(
                         f"音频已提取: {audio_path.name} ({audio_path.stat().st_size / 1024:.0f} KB)"
                     )
-                    segments = transcribe(audio_path, self.config, self._emit_log)
+                    segments, sentences = transcribe(audio_path, self.config, self._emit_log)
+                    if self.config.wav2vec_align:
+                        from core.forced_align import align_sentences
+
+                        self._emit_log("正在用 wav2vec 强制对齐词时间...")
+                        sentences = align_sentences(
+                            audio_path,
+                            sentences,
+                            language=self.config.language,
+                            on_log=self._emit_log,
+                            is_cancelled=lambda: self._cancelled,
+                        )
 
                     output_path = self.config.build_output_path(media_path)
                     output_path.parent.mkdir(parents=True, exist_ok=True)
                     write_subtitle_file(segments, output_path, self.config.output_format)
                     self._emit_log(f"已保存: {output_path}")
+
+                    words_path = self.config.build_words_output_path(media_path)
+                    audio_ref = practice_audio_reference(media_path, audio_path, words_path)
+                    write_words_file(words_path, media_path.stem, audio_ref, sentences)
+                    self._emit_log(f"已保存练习稿: {words_path}")
+                    if media_path.suffix.lower() not in PLAYABLE_AUDIO_SUFFIXES:
+                        self._emit_log(f"已复制可播放音频: {words_path.parent / audio_ref}")
                     self.file_finished.emit(str(media_path), str(output_path))
                 except Exception as exc:
                     self._emit_log(f"失败: {exc}")

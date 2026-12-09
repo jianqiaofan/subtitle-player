@@ -1,0 +1,365 @@
+{
+  "title": "Accommodation enquiry",
+  "audio": "accommodation.wav",
+  "segments": [
+    {
+      "start": 0.0,
+      "end": 5.116,
+      "text": "Great Land hotel. How can I help you?",
+      "translation": "大地酒店。请问需要什么帮助？",
+      "words": [
+        {
+          "text": "Great",
+          "start": 0.165,
+          "end": 0.654
+        },
+        {
+          "text": "Land",
+          "start": 0.654,
+          "end": 1.115
+        },
+        {
+          "text": "hotel.",
+          "start": 1.115,
+          "end": 3.486
+        },
+        {
+          "text": "How",
+          "start": 3.486,
+          "end": 3.803
+        },
+        {
+          "text": "can",
+          "start": 3.803,
+          "end": 4.168
+        },
+        {
+          "text": "I",
+          "start": 4.168,
+          "end": 4.354
+        },
+        {
+          "text": "help",
+          "start": 4.354,
+          "end": 4.836
+        },
+        {
+          "text": "you?",
+          "start": 4.836,
+          "end": 5.116
+        }
+      ]
+    },
+    {
+      "start": 5.566,
+      "end": 10.0,
+      "text": "Hello. Do you have any vacancies?",
+      "translation": "你好。请问你们有空房吗？",
+      "words": [
+        {
+          "text": "Hello.",
+          "start": 5.731,
+          "end": 7.846
+        },
+        {
+          "text": "Do",
+          "start": 7.846,
+          "end": 8.135
+        },
+        {
+          "text": "you",
+          "start": 8.135,
+          "end": 8.431
+        },
+        {
+          "text": "have",
+          "start": 8.431,
+          "end": 8.797
+        },
+        {
+          "text": "any",
+          "start": 8.797,
+          "end": 9.148
+        },
+        {
+          "text": "vacancies?",
+          "start": 9.148,
+          "end": 10.0
+        }
+      ]
+    },
+    {
+      "start": 10.45,
+      "end": 14.649,
+      "text": "Yes, we still have a double room this week.",
+      "translation": "有的，这周我们还有一间双人房。",
+      "words": [
+        {
+          "text": "Yes,",
+          "start": 10.615,
+          "end": 11.958
+        },
+        {
+          "text": "we",
+          "start": 11.958,
+          "end": 12.192
+        },
+        {
+          "text": "still",
+          "start": 12.192,
+          "end": 12.688
+        },
+        {
+          "text": "have",
+          "start": 12.688,
+          "end": 13.026
+        },
+        {
+          "text": "a",
+          "start": 13.026,
+          "end": 13.116
+        },
+        {
+          "text": "double",
+          "start": 13.116,
+          "end": 13.625
+        },
+        {
+          "text": "room",
+          "start": 13.625,
+          "end": 14.004
+        },
+        {
+          "text": "this",
+          "start": 14.004,
+          "end": 14.342
+        },
+        {
+          "text": "week.",
+          "start": 14.342,
+          "end": 14.649
+        }
+      ]
+    },
+    {
+      "start": 15.099,
+      "end": 18.818,
+      "text": "How much do you charge for one double room?",
+      "translation": "一间双人房要多少钱？",
+      "words": [
+        {
+          "text": "How",
+          "start": 15.264,
+          "end": 15.518
+        },
+        {
+          "text": "much",
+          "start": 15.518,
+          "end": 15.98
+        },
+        {
+          "text": "do",
+          "start": 15.98,
+          "end": 16.331
+        },
+        {
+          "text": "you",
+          "start": 16.331,
+          "end": 16.579
+        },
+        {
+          "text": "charge",
+          "start": 16.579,
+          "end": 17.248
+        },
+        {
+          "text": "for",
+          "start": 17.248,
+          "end": 17.53
+        },
+        {
+          "text": "one",
+          "start": 17.53,
+          "end": 17.902
+        },
+        {
+          "text": "double",
+          "start": 17.902,
+          "end": 18.364
+        },
+        {
+          "text": "room?",
+          "start": 18.364,
+          "end": 18.818
+        }
+      ]
+    },
+    {
+      "start": 19.268,
+      "end": 22.652,
+      "text": "It is sixty nine pounds per night.",
+      "translation": "每晚六十九英镑。",
+      "words": [
+        {
+          "text": "It",
+          "start": 19.432,
+          "end": 19.632
+        },
+        {
+          "text": "is",
+          "start": 19.632,
+          "end": 19.839
+        },
+        {
+          "text": "sixty",
+          "start": 19.839,
+          "end": 20.493
+        },
+        {
+          "text": "nine",
+          "start": 20.493,
+          "end": 20.996
+        },
+        {
+          "text": "pounds",
+          "start": 20.996,
+          "end": 21.665
+        },
+        {
+          "text": "per",
+          "start": 21.665,
+          "end": 21.968
+        },
+        {
+          "text": "night.",
+          "start": 21.968,
+          "end": 22.652
+        }
+      ]
+    },
+    {
+      "start": 23.102,
+      "end": 25.886,
+      "text": "How long will you be staying?",
+      "translation": "你们要住多久呢？",
+      "words": [
+        {
+          "text": "How",
+          "start": 23.266,
+          "end": 23.583
+        },
+        {
+          "text": "long",
+          "start": 23.583,
+          "end": 24.086
+        },
+        {
+          "text": "will",
+          "start": 24.086,
+          "end": 24.327
+        },
+        {
+          "text": "you",
+          "start": 24.327,
+          "end": 24.569
+        },
+        {
+          "text": "be",
+          "start": 24.569,
+          "end": 24.789
+        },
+        {
+          "text": "staying?",
+          "start": 24.789,
+          "end": 25.886
+        }
+      ]
+    },
+    {
+      "start": 26.336,
+      "end": 29.26,
+      "text": "I will stay for two nights.",
+      "translation": "我想住两个晚上。",
+      "words": [
+        {
+          "text": "I",
+          "start": 26.501,
+          "end": 26.694
+        },
+        {
+          "text": "will",
+          "start": 26.694,
+          "end": 26.907
+        },
+        {
+          "text": "stay",
+          "start": 26.907,
+          "end": 27.369
+        },
+        {
+          "text": "for",
+          "start": 27.369,
+          "end": 27.796
+        },
+        {
+          "text": "two",
+          "start": 27.796,
+          "end": 28.223
+        },
+        {
+          "text": "nights.",
+          "start": 28.223,
+          "end": 29.26
+        }
+      ]
+    },
+    {
+      "start": 29.71,
+      "end": 34.371,
+      "text": "That sounds fair. I will take the room.",
+      "translation": "听起来可以。我订这间房。",
+      "words": [
+        {
+          "text": "That",
+          "start": 29.875,
+          "end": 30.205
+        },
+        {
+          "text": "sounds",
+          "start": 30.205,
+          "end": 30.881
+        },
+        {
+          "text": "fair.",
+          "start": 30.881,
+          "end": 32.982
+        },
+        {
+          "text": "I",
+          "start": 32.982,
+          "end": 33.175
+        },
+        {
+          "text": "will",
+          "start": 33.175,
+          "end": 33.389
+        },
+        {
+          "text": "take",
+          "start": 33.389,
+          "end": 33.864
+        },
+        {
+          "text": "the",
+          "start": 33.864,
+          "end": 34.091
+        },
+        {
+          "text": "room.",
+          "start": 34.091,
+          "end": 34.371
+        }
+      ]
+    }
+  ]
+}

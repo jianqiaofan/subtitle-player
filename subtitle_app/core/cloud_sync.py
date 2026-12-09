@@ -16,12 +16,11 @@ from core.cloud_tags import (
     merge_server_document,
     server_has_visible_tags,
 )
-from core.subtitle_loader import SUBTITLE_EXTENSIONS, load_subtitles
+from core.subtitle_loader import SUBTITLE_EXTENSIONS
 from core.subtitle_tags import (
     SubtitleTagDocument,
     load_tag_document,
     save_tag_document,
-    subtitle_name_for_tag_path,
     tag_path_for_subtitle,
 )
 from core.video_hash import cached_video_for_subtitle, language_suffix, video_content_hash
@@ -87,12 +86,6 @@ def content_hash(text: str) -> str:
 
 def read_subtitle_text(path: Path) -> str:
     return path.read_text(encoding="utf-8", errors="replace")
-
-
-def paired_video(subtitle_path: Path) -> Path | None:
-    from core.media_bundle import media_for_subtitle
-
-    return media_for_subtitle(subtitle_path)
 
 
 def collect_media_subtitles(media_path: Path) -> tuple[list[SubtitleFile], list[str]]:
@@ -195,82 +188,6 @@ def collect_hashed_subtitles(folder: Path) -> tuple[list[SubtitleFile], list[str
         found.append(item)
     if not saw_subtitle and not skipped:
         skipped.append("这个文件夹里没有字幕文件。")
-    return found, skipped
-
-
-def collect_folder_subtitles(folder: Path) -> tuple[list[SubtitleFile], list[str]]:
-    found: list[SubtitleFile] = []
-    skipped: list[str] = []
-    for path in _walk(folder):
-        if path.suffix.lower() not in SUBTITLE_EXTENSIONS:
-            continue
-        try:
-            segments = load_subtitles(path)
-        except (OSError, ValueError):
-            skipped.append(f"{path.name}：字幕无法读取")
-            continue
-        if not segments:
-            skipped.append(f"{path.name}：字幕是空的")
-            continue
-        media = paired_video(path)
-        if media is None:
-            skipped.append(f"{path.name}：旁边没有对应的视频")
-            continue
-        try:
-            content = read_subtitle_text(path)
-            digest = video_content_hash(media)
-        except OSError:
-            skipped.append(f"{path.name}：字幕或视频无法读取")
-            continue
-        found.append(
-            SubtitleFile(
-                path=path,
-                video_hash=digest,
-                video_stem=media.stem,
-                subtitle_name=path.name,
-                content=content,
-            )
-        )
-    return found, skipped
-
-
-def collect_folder_tags(folder: Path) -> tuple[list[TagFile], list[str]]:
-    found: list[TagFile] = []
-    skipped: list[str] = []
-    for path in _walk(folder):
-        if not path.name.endswith(".tags.json"):
-            continue
-        subtitle_name = subtitle_name_for_tag_path(path)
-        if not subtitle_name:
-            skipped.append(f"{path.name}：不是标签文件")
-            continue
-        subtitle_path = path.parent / subtitle_name
-        if not subtitle_path.is_file():
-            skipped.append(f"{path.name}：旁边没有同名字幕")
-            continue
-        media = paired_video(subtitle_path)
-        if media is None:
-            skipped.append(f"{path.name}：旁边没有对应的视频")
-            continue
-        try:
-            digest = video_content_hash(media)
-        except OSError:
-            skipped.append(f"{path.name}：无法计算视频哈希")
-            continue
-        document = load_tag_document(path, subtitle_name)
-        if not any(entry.should_keep() for entry in document.entries):
-            skipped.append(f"{path.name}：标签文件无效")
-            continue
-        document.subtitle_file = subtitle_name
-        found.append(
-            TagFile(
-                path=path,
-                video_hash=digest,
-                video_stem=media.stem,
-                subtitle_name=subtitle_name,
-                document=document,
-            )
-        )
     return found, skipped
 
 

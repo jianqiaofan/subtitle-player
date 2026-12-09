@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import re
-import subprocess
 import sys
 import time
 from pathlib import Path
@@ -81,14 +80,12 @@ from core.ai_notes import (
 from core.ai_notes_worker import AiNotesWorker
 from core.subtitle_text_export import export_plain_text_markdown
 from core.vocabulary_worker import VocabularyWorker
-from core.app_paths import app_dir, is_frozen
+from core.app_paths import is_frozen
 from core.config import CONFIG_PATH, INFERENCE_DEVICE_OPTIONS, MEDIA_EXTENSIONS, is_deepseek_configured, load_config, save_config
 from core.console_window import (
     add_console_visibility_listener,
     console_button_label,
-    focus_window_by_title,
     reveal_console_on_error,
-    spawn_hidden_console_process,
     toggle_console,
 )
 from core.external_translate import (
@@ -100,9 +97,7 @@ from core.external_translate import (
 from core.console_window import (
     add_console_visibility_listener,
     console_button_label,
-    focus_window_by_title,
     reveal_console_on_error,
-    spawn_hidden_console_process,
     toggle_console,
 )
 from core.transcriber import clear_model_cache, is_cuda_available
@@ -126,22 +121,14 @@ from core.cloud_sync import (
     apply_shared_download,
     apply_subtitle_download,
     apply_tag_download,
-    classify_subtitles,
     cloud_host_reachable,
-    collect_folder_subtitles,
-    collect_folder_tags,
-    collect_media_subtitles,
-    collect_media_tags,
     ensure_online,
-    fetch_remote_index,
     inspect_open_media,
     load_account_client,
     mark_screenshot_catalog_cleared,
     subtitle_path_after_download,
     sync_playback_log,
     upload_session_changes,
-    upload_subtitles,
-    upload_tags,
 )
 from core.playback_log import begin_playback_session, end_playback_session
 from core.screenshot_sync import sync_screenshots
@@ -193,7 +180,6 @@ from core.subtitle_tags import (
     set_entry_tags,
     snapshot_entry,
     stamp_new_entry,
-    sync_tag_file_into_folder,
     tag_path_for_subtitle,
 )
 from core.subtitle_loader import find_valid_subtitles, load_subtitles
@@ -202,21 +188,15 @@ from gui.playback_log_dialog import PlaybackLogDialog
 from gui.cloud_account_dialog import CloudAccountDialog
 from gui.cloud_sync_ui import (
     CloudTask,
-    LeftSubmenu,
     choose_shared_subtitle,
-    confirm_share_upload,
     confirm_subtitle_download,
-    confirm_subtitle_replace,
     confirm_tag_download,
     ask_exit_sync,
     ask_subtitle_conflicts,
 )
-from gui.batch_tag_sync_dialog import BatchTagSyncDialog
-from gui.extract_tags_dialog import ExtractTagsDialog
 from gui.ai_notes_corpus_dialog import AiNotesCorpusDialog
 from gui.ai_notes_progress_dialog import AiNotesProgressDialog
 from gui.llm_settings_dialog import LlmSettingsDialog
-from gui.main_window import WINDOW_TITLE as TRANSCRIBE_WINDOW_TITLE
 from gui.onscreen_subtitle import (
     MediaViewport,
     OnScreenSubtitleSettingsDialog,
@@ -330,8 +310,6 @@ class PlayerWindow(QMainWindow):
         self._translate_follow = False
         self._translation_watch_row = -2
         self._detected_source_lang = "en"
-        self._transcribe_proc: subprocess.Popen | None = None
-        self._video_download_proc: subprocess.Popen | None = None
         self._ai_notes_worker: AiNotesWorker | None = None
         self._ai_notes_progress: AiNotesProgressDialog | None = None
         self._pending_notes_output = ""
@@ -396,9 +374,6 @@ class PlayerWindow(QMainWindow):
         self._playback_save_timer.setSingleShot(True)
         self._playback_save_timer.setInterval(3000)
         self._playback_save_timer.timeout.connect(self._remember_playback_position)
-        self._transcribe_poll_timer = QTimer(self)
-        self._transcribe_poll_timer.setInterval(1500)
-        self._transcribe_poll_timer.timeout.connect(self._poll_transcribe_tool)
         self._immersive_list_active = False
         self._subtitle_list_visible = True
         self._splitter_sizes_before_list_hidden: list[int] | None = None
@@ -526,10 +501,9 @@ class PlayerWindow(QMainWindow):
         bar.addWidget(onscreen_btn)
 
         tools_menu = QMenu(self)
-        action_transcribe = tools_menu.addAction("音视频转字幕")
-        action_transcribe.triggered.connect(self._open_transcribe_tool)
-        action_download = tools_menu.addAction("视频下载")
-        action_download.triggered.connect(self._open_video_download_tool)
+        action_listening = tools_menu.addAction("听力精听")
+        action_listening.triggered.connect(self._open_listening)
+        tools_menu.addSeparator()
         action_concat = tools_menu.addAction("视频拼接")
         action_concat.triggered.connect(self._open_video_concat)
         tools_menu.addSeparator()
@@ -545,19 +519,6 @@ class PlayerWindow(QMainWindow):
         self._action_vocabulary.triggered.connect(self._generate_vocabulary_list)
         action_plain_text = tools_menu.addAction("纯文字")
         action_plain_text.triggered.connect(self._export_plain_text)
-        upload_subtitle_menu = LeftSubmenu("上传字幕文件 ◀", tools_menu)
-        upload_subtitle_menu.addAction("上传当前字幕").triggered.connect(self._upload_current_subtitles)
-        upload_subtitle_menu.addAction("批量上传字幕").triggered.connect(self._upload_folder_subtitles)
-        tools_menu.addMenu(upload_subtitle_menu)
-        local_tag_menu = LeftSubmenu("本地标签同步 ◀", tools_menu)
-        local_tag_menu.addAction("同步标签文件").triggered.connect(self._sync_tag_files)
-        local_tag_menu.addAction("批量同步标签").triggered.connect(self._batch_sync_tag_files)
-        local_tag_menu.addAction("提取全部标签").triggered.connect(self._extract_all_tags)
-        tools_menu.addMenu(local_tag_menu)
-        upload_tag_menu = LeftSubmenu("上传标签文件 ◀", tools_menu)
-        upload_tag_menu.addAction("上传当前标签").triggered.connect(self._upload_current_tags)
-        upload_tag_menu.addAction("批量上传标签").triggered.connect(self._upload_folder_tags)
-        tools_menu.addMenu(upload_tag_menu)
         tools_menu.addSeparator()
         self._action_console = tools_menu.addAction(console_button_label())
         self._action_console.setToolTip("显示或隐藏后台命令窗口")
@@ -567,7 +528,7 @@ class PlayerWindow(QMainWindow):
         tools_btn = self._create_toolbar_menu_button(
             "工具",
             style.standardIcon(QStyle.StandardPixmap.SP_FileDialogDetailedView),
-            "转写、下载、拼接、笔记与字幕工具",
+            "拼接、笔记与字幕工具",
         )
         tools_btn.setMenu(tools_menu)
         bar.addWidget(tools_btn)
@@ -4869,148 +4830,6 @@ class PlayerWindow(QMainWindow):
         self._cloud_task = task
         task.start()
 
-    def _upload_current_subtitles(self) -> None:
-        if not self._require_cloud_account():
-            return
-        if self._media_path is None:
-            QMessageBox.information(self, "上传字幕", "请先打开视频。")
-            return
-        media = self._media_path
-        account = self._account_snapshot()
-
-        def work():
-            items, skipped = collect_media_subtitles(media)
-            if not items:
-                return {"plan": [], "skipped": skipped}
-            client = load_account_client(*account)
-            remote = fetch_remote_index(client, {item.video_hash for item in items})
-            return {"plan": classify_subtitles(items, remote), "skipped": skipped}
-
-        self._start_cloud_task(work, self._confirm_subtitle_upload, "正在查看云端字幕…")
-
-    def _upload_folder_subtitles(self) -> None:
-        if not self._require_cloud_account():
-            return
-        chosen = QFileDialog.getExistingDirectory(
-            self,
-            "选择要上传字幕的文件夹",
-            str(self._config.resolved_last_media_dir()),
-        )
-        if not chosen:
-            return
-        folder = Path(chosen)
-        account = self._account_snapshot()
-
-        def work():
-            items, skipped = collect_folder_subtitles(folder)
-            if not items:
-                return {"plan": [], "skipped": skipped}
-            client = load_account_client(*account)
-            remote = fetch_remote_index(client, {item.video_hash for item in items})
-            return {"plan": classify_subtitles(items, remote), "skipped": skipped}
-
-        self._start_cloud_task(work, self._confirm_subtitle_upload, "正在查看云端字幕…")
-
-    def _confirm_subtitle_upload(self, result: dict) -> None:
-        plan = result.get("plan") or []
-        skipped = list(result.get("skipped") or [])
-        if not plan:
-            QMessageBox.information(self, "上传字幕", "\n".join(skipped) or "没有可上传的字幕。")
-            return
-        conflicts = [
-            (item.item.subtitle_name, item.remote_updated_at)
-            for item in plan
-            if item.state == "changed"
-        ]
-        choice = confirm_subtitle_replace(self, conflicts, allow_skip=len(plan) > 1) if conflicts else "replace"
-        if choice == "cancel":
-            return
-        selected = []
-        same: list[str] = []
-        for candidate in plan:
-            if candidate.state == "same":
-                same.append(f"{candidate.item.subtitle_name}：已是最新")
-            elif candidate.state == "changed" and choice != "replace":
-                skipped.append(f"{candidate.item.subtitle_name}：已跳过")
-            else:
-                selected.append(candidate.item)
-        if not selected:
-            QMessageBox.information(self, "上传字幕", "\n".join(same + skipped) or "没有需要上传的字幕。")
-            return
-        shared = confirm_share_upload(self)
-        if shared is None:
-            return
-        account = self._account_snapshot()
-
-        def work():
-            client = load_account_client(*account)
-            uploaded = upload_subtitles(client, selected, shared)
-            return uploaded, same, skipped, shared
-
-        self._start_cloud_task(work, self._show_subtitle_upload_result, "正在上传字幕…")
-
-    def _show_subtitle_upload_result(self, result: tuple) -> None:
-        uploaded, same, skipped, shared = result
-        lines = [f"已上传 {len(uploaded)} 个字幕" + ("，并共享给其他用户" if shared else "")]
-        lines.extend(uploaded)
-        if same:
-            lines.append("")
-            lines.extend(same)
-        if skipped:
-            lines.append("")
-            lines.extend(skipped)
-        QMessageBox.information(self, "上传字幕", "\n".join(lines))
-
-    def _upload_current_tags(self) -> None:
-        if not self._require_cloud_account():
-            return
-        if self._media_path is None:
-            QMessageBox.information(self, "上传标签", "请先打开视频。")
-            return
-        items, skipped = collect_media_tags(self._media_path)
-        if not items:
-            QMessageBox.information(self, "上传标签", "\n".join(skipped) or "当前视频没有可上传的标签。")
-            return
-        self._upload_tag_items(items, skipped)
-
-    def _upload_folder_tags(self) -> None:
-        if not self._require_cloud_account():
-            return
-        chosen = QFileDialog.getExistingDirectory(
-            self,
-            "选择要上传标签的文件夹",
-            str(self._config.resolved_last_media_dir()),
-        )
-        if not chosen:
-            return
-        items, skipped = collect_folder_tags(Path(chosen))
-        if not items:
-            QMessageBox.information(self, "上传标签", "\n".join(skipped) or "这个文件夹里没有可上传的标签。")
-            return
-        self._upload_tag_items(items, skipped)
-
-    def _upload_tag_items(self, items, skipped: list[str]) -> None:
-        account = self._account_snapshot()
-
-        def work():
-            client = load_account_client(*account)
-            uploaded, unchanged = upload_tags(client, items)
-            return uploaded, unchanged, skipped
-
-        self._start_cloud_task(work, self._show_tag_upload_result, "正在上传标签…")
-
-    def _show_tag_upload_result(self, result: tuple) -> None:
-        uploaded, unchanged, skipped = result
-        lines = [f"已同步 {len(uploaded)} 个标签文件" if uploaded else "没有新的标签变更"]
-        lines.extend(uploaded)
-        if unchanged:
-            lines.append("")
-            lines.extend(f"{name}：和云端相比没有变化" for name in unchanged)
-        if skipped:
-            lines.append("")
-            lines.extend(skipped)
-        QMessageBox.information(self, "上传标签", "\n".join(lines))
-
     def _schedule_cloud_check(self) -> None:
         if self._media_path is None:
             return
@@ -5097,80 +4916,6 @@ class PlayerWindow(QMainWindow):
 
         self._start_cloud_task(work, done, "正在同步共享字幕…")
 
-    def _sync_tag_files(self) -> None:
-        if self._media_path is None:
-            QMessageBox.information(self, "同步标签文件", "请先打开要接收标签的视频。")
-            return
-        folder = self._media_path.parent
-        answer = QMessageBox.question(
-            self,
-            "同步标签文件",
-            "把其它设备上复制来的标签文件，合并到当前视频所在的文件夹。\n\n"
-            "使用方式：\n"
-            "1. 在这台设备上打开要接收标签的视频。\n"
-            "2. 确认后选择一个或多个标签文件（文件名形如 字幕名.srt.tags.json）。\n"
-            "3. 只有当前视频文件夹里存在同名字幕时，这个标签文件才会被接受。\n\n"
-            "注意事项：\n"
-            "• 文件夹里还没有对应标签文件时，会直接复制过去。\n"
-            "• 已经有标签文件时，会按时间和字幕正文合并，不会删掉这边已有的标签。\n"
-            "• 个别对不上的标签会保留，打开字幕后出现在「未挂上」里。\n"
-            "• 不会修改字幕正文，也不会改动你选中的那些源文件。",
-            QMessageBox.StandardButton.Ok | QMessageBox.StandardButton.Cancel,
-            QMessageBox.StandardButton.Cancel,
-        )
-        if answer != QMessageBox.StandardButton.Ok:
-            return
-        selected, _chosen_filter = QFileDialog.getOpenFileNames(
-            self,
-            "选择标签文件",
-            str(folder),
-            "标签文件 (*.tags.json)",
-        )
-        if not selected:
-            return
-        copied: list[str] = []
-        merged: list[str] = []
-        skipped: list[str] = []
-        for name in selected:
-            status, detail = sync_tag_file_into_folder(Path(name), folder)
-            if status == "copied":
-                copied.append(detail)
-            elif status == "merged":
-                merged.append(detail)
-            else:
-                skipped.append(detail)
-        self._reload_current_subtitle_tags()
-        lines = [f"已处理 {len(selected)} 个文件。"]
-        if copied:
-            lines.append("\n复制：\n" + "\n".join(copied))
-        if merged:
-            lines.append("\n合并：\n" + "\n".join(merged))
-        if skipped:
-            lines.append("\n跳过：\n" + "\n".join(skipped))
-        QMessageBox.information(self, "同步标签文件", "\n".join(lines))
-
-    def _batch_sync_tag_files(self) -> None:
-        start_dir = str(self._media_path.parent) if self._media_path is not None else ""
-        dialog = BatchTagSyncDialog(self, start_dir=start_dir)
-        dialog.exec()
-        affected = dialog.affected_video_dirs()
-        if self._media_path is not None and self._media_path.parent.resolve() in affected:
-            self._reload_current_subtitle_tags()
-
-    def _extract_all_tags(self) -> None:
-        start_dir = str(self._media_path.parent) if self._media_path is not None else ""
-        dialog = ExtractTagsDialog(self, start_dir=start_dir)
-        dialog.exec()
-        output = dialog.output_dir()
-        if output is None or self._media_path is None:
-            return
-        try:
-            same_folder = self._media_path.parent.resolve() == output.resolve()
-        except OSError:
-            return
-        if same_folder:
-            self._reload_current_subtitle_tags()
-
     def _reload_current_subtitle_tags(self) -> None:
         if self._media_path is None or not self._segments:
             return
@@ -5191,94 +4936,16 @@ class PlayerWindow(QMainWindow):
             return
         QDesktopServices.openUrl(QUrl.fromLocalFile(str(folder.resolve())))
 
-    def _open_transcribe_tool(self) -> None:
-        """启动转写工具为独立进程，避免共用 CMD：关闭转写后台不会关掉播放器。"""
-        if self._transcribe_proc is not None and self._transcribe_proc.poll() is None:
-            if not focus_window_by_title(TRANSCRIBE_WINDOW_TITLE):
-                QMessageBox.information(self, "提示", "音视频转字幕工具已在运行。")
-            return
-
-        app_root = app_dir()
-        if is_frozen():
-            cmd = [sys.executable, "--transcribe"]
-        else:
-            main_py = app_root / "main.py"
-            if not main_py.is_file():
-                self._error_box("无法启动", f"未找到转写工具入口：\n{main_py}")
-                return
-            cmd = [sys.executable, str(main_py), "--transcribe"]
-        if self._media_path:
-            cmd.append(str(self._media_path))
-        try:
-            self._transcribe_proc = spawn_hidden_console_process(cmd, cwd=app_root)
-        except OSError as exc:
-            self._error_box("无法启动", f"启动转写工具失败：\n{exc}")
-            return
-        self._transcribe_poll_timer.start()
-
-    def _poll_transcribe_tool(self) -> None:
-        proc = self._transcribe_proc
-        if proc is None:
-            self._transcribe_poll_timer.stop()
-            return
-        self._refresh_subtitles_keep_selection(load_new=True)
-        if proc.poll() is not None:
-            self._transcribe_proc = None
-            self._transcribe_poll_timer.stop()
-            self._on_transcription_finished()
-
-    def _refresh_subtitles_keep_selection(self, load_new: bool = False) -> None:
-        if self._media_path is not None:
-            self._resolve_subtitle_locations()
-        was_timeline = self._timeline_mode
-        previous = self.subtitle_combo.currentData()
-        old_count = 0 if was_timeline else self.subtitle_combo.count()
-        self._refresh_subtitle_options()
-        real = find_valid_subtitles(self._media_path) if self._media_path else []
-        if not real:
-            if not self._timeline_mode:
-                self._enter_timeline_mode()
-            elif self.subtitle_combo.count() == 0 and self._media_path is not None:
-                self.subtitle_combo.blockSignals(True)
-                self.subtitle_combo.addItem("时间线", str(timeline_virtual_path(self._media_path)))
-                self.subtitle_combo.setCurrentIndex(0)
-                self.subtitle_combo.blockSignals(False)
-            return
-        if was_timeline or self._timeline_mode:
-            self._show_subtitles_or_timeline()
-            return
-        if previous:
-            for index in range(self.subtitle_combo.count()):
-                if self.subtitle_combo.itemData(index) == previous:
-                    self.subtitle_combo.setCurrentIndex(index)
-                    return
-        if load_new and self.subtitle_combo.count() > old_count:
-            self.subtitle_combo.setCurrentIndex(0)
-            self._load_subtitle_at_index(0)
-
-    def _open_video_download_tool(self) -> None:
-        """启动视频下载器（独立进程，避免 CustomTkinter 与 Qt 事件循环冲突）。"""
-        if self._video_download_proc is not None and self._video_download_proc.poll() is None:
-            QMessageBox.information(self, "提示", "视频下载工具已在运行。")
-            return
-
-        if is_frozen():
-            cmd = [sys.executable, "--download"]
-            cwd = app_dir()
-        else:
-            tool_root = app_dir() / "video_downloader"
-            main_py = tool_root / "main.py"
-            if not main_py.is_file():
-                self._error_box("无法启动", f"未找到视频下载工具：\n{main_py}")
-                return
-            cmd = [sys.executable, str(main_py)]
-            cwd = tool_root
+    def _open_listening(self) -> None:
+        from modules import REGISTRY, launch_context
 
         try:
-            self._video_download_proc = spawn_hidden_console_process(cmd, cwd=cwd)
+            result = REGISTRY.launch("listening", launch_context())
         except OSError as exc:
-            self._error_box("无法启动", f"启动视频下载工具失败：\n{exc}")
+            self._error_box("无法启动", f"启动听力精听失败：\n{exc}")
             return
+        if result.already_running:
+            QMessageBox.information(self, "提示", "听力精听已在运行。")
 
     def _open_video_concat(self) -> None:
         from gui.video_concat_dialog import start_video_concat
@@ -5287,13 +4954,6 @@ class PlayerWindow(QMainWindow):
         if self._media_path is not None:
             initial = str(self._media_path.parent)
         start_video_concat(self, initial)
-
-    def _on_transcription_finished(self) -> None:
-        if self._media_path:
-            self._refresh_subtitle_options()
-            if self.subtitle_combo.count() > 0:
-                self.subtitle_combo.setCurrentIndex(0)
-                self._load_subtitle_at_index(0)
 
     def _on_inference_device_changed(self, _index: int) -> None:
         value = self.inference_combo.currentData()

@@ -182,6 +182,30 @@ QLabel#hintLabel {
 QLabel#hintLabel a {
     color: #8ecaff;
 }
+QLabel#homeTitle {
+    font-size: 22px;
+    font-weight: bold;
+    color: #ffffff;
+}
+QLabel#homePrompt {
+    font-size: 15px;
+    color: #dddddd;
+}
+QLabel#cardTitle {
+    font-size: 16px;
+    font-weight: bold;
+    color: #ffffff;
+}
+QFrame#moduleCard {
+    background-color: #2b2b2b;
+    border: 1px solid #555555;
+    border-radius: 8px;
+}
+QFrame#moduleCard:hover,
+QFrame#moduleCard:focus {
+    border: 1px solid #b980ff;
+    background-color: rgba(185, 128, 255, 0.08);
+}
 QLabel#settingsFieldLabel {
     color: #ffffff;
 }
@@ -197,6 +221,114 @@ QScrollBar::handle:vertical {
 }
 QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical {
     height: 0;
+}
+"""
+
+# 仅主页使用。播放器和其他对话框继续用 DARK_STYLE。
+HOME_STYLE = """
+QMainWindow#homeWindow,
+QMainWindow#homeWindow QWidget#homeRoot,
+QMainWindow#homeWindow QWidget#homeStage {
+    background-color: #121418;
+    color: #f4f6f8;
+    font-family: "Microsoft YaHei", "Segoe UI", sans-serif;
+    font-size: 13px;
+}
+QMainWindow#homeWindow QLabel {
+    background: transparent;
+    border: none;
+    color: #f4f6f8;
+}
+QFrame#homeSidebar {
+    background-color: #171a1f;
+    border: none;
+    border-right: 1px solid rgba(255, 255, 255, 0.06);
+}
+QLabel#homeBrand {
+    font-size: 16px;
+    font-weight: 700;
+    color: #ffffff;
+}
+QLabel#homeVersion {
+    color: #8d96a0;
+    font-size: 12px;
+}
+QLabel#homeFeatureTitle {
+    font-size: 22px;
+    font-weight: 700;
+    color: #ffffff;
+}
+QLabel#homeMiniTitle {
+    font-size: 15px;
+    font-weight: 700;
+    color: #ffffff;
+}
+QLabel#homeSummary {
+    color: #a7b0ba;
+    font-size: 13px;
+}
+QLabel#homeMiniSummary {
+    color: #9aa3ad;
+    font-size: 12px;
+}
+QLabel#homeHint {
+    color: #8b939e;
+    font-size: 12px;
+}
+QLabel#homeOpenLink {
+    color: #2dd4bf;
+    font-size: 13px;
+    font-weight: 700;
+}
+QFrame#homeFeatured,
+QFrame#homeMiniCard {
+    background-color: #1c2128;
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    border-radius: 14px;
+}
+QFrame#homeMiniCard:hover,
+QFrame#homeMiniCard:focus {
+    border: 1px solid rgba(45, 212, 191, 0.65);
+    background-color: #222830;
+}
+QMainWindow#homeWindow QPushButton#homeUpdateButton,
+QMainWindow#homeWindow QPushButton#homeConsoleButton {
+    color: #d5dbe3;
+    background-color: transparent;
+    border: 1px solid rgba(255, 255, 255, 0.16);
+    border-radius: 10px;
+    padding: 7px 14px;
+    min-height: 18px;
+    font-weight: normal;
+}
+QMainWindow#homeWindow QPushButton#homeUpdateButton:hover,
+QMainWindow#homeWindow QPushButton#homeConsoleButton:hover {
+    color: #ffffff;
+    border: 1px solid rgba(45, 212, 191, 0.75);
+    background-color: rgba(45, 212, 191, 0.08);
+}
+QMainWindow#homeWindow QPushButton#homeUpdateButton:pressed,
+QMainWindow#homeWindow QPushButton#homeConsoleButton:pressed {
+    background-color: rgba(45, 212, 191, 0.16);
+}
+QMainWindow#homeWindow QPushButton#homeOpenButton {
+    color: #ffffff;
+    background-color: #2dd4bf;
+    border: none;
+    border-radius: 8px;
+    padding: 8px 22px;
+    min-height: 20px;
+    font-weight: 700;
+}
+QMainWindow#homeWindow QPushButton#homeOpenButton:hover {
+    color: #ffffff;
+    background-color: #5eead4;
+    border: none;
+}
+QMainWindow#homeWindow QPushButton#homeOpenButton:pressed {
+    color: #ffffff;
+    background-color: #14b8a6;
+    border: none;
 }
 """
 

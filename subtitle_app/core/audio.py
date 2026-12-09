@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import shutil
 import subprocess
+import wave
 from pathlib import Path
 
 from core.app_paths import ffmpeg_executable
@@ -54,11 +55,24 @@ def get_media_duration(media_path: Path) -> float:
         raise RuntimeError("无法解析媒体时长") from exc
 
 
+def _wav_is_whisper_ready(path: Path) -> bool:
+    """已经是 16 kHz、16-bit、单声道或立体声时，Whisper 可以直接读，不必再转码。"""
+    try:
+        with wave.open(str(path), "rb") as handle:
+            return (
+                handle.getnchannels() in (1, 2)
+                and handle.getsampwidth() == 2
+                and handle.getframerate() == 16000
+            )
+    except (wave.Error, EOFError, OSError):
+        return False
+
+
 def extract_audio(media_path: Path, work_dir: Path) -> Path:
     """将音视频转为 16kHz 单声道 WAV，供 Whisper 使用。"""
     work_dir.mkdir(parents=True, exist_ok=True)
     output = work_dir / f"{media_path.stem}.wav"
-    if media_path.suffix.lower() == ".wav":
+    if media_path.suffix.lower() == ".wav" and _wav_is_whisper_ready(media_path):
         return media_path
 
     cmd = [

@@ -102,6 +102,8 @@ class AppConfig:
     output_format: str = "srt"
     model_path: str = ""
     inference_device: str = "auto"
+    # 听写后再用 wav2vec 把词时间强制对齐到音频上
+    wav2vec_align: bool = False
     n_threads: int = 0
     deepseek_api_key: str = "请在此填写 DeepSeek API Key"
     deepseek_base_url: str = "https://api.deepseek.com"
@@ -234,6 +236,11 @@ class AppConfig:
         filename = f"{media_path.stem}_{self.language_filename_label()}.{self.output_format}"
         return out_dir / filename
 
+    def build_words_output_path(self, media_path: Path) -> Path:
+        """练习稿与字幕同目录、同名，扩展名固定为 .words.json。"""
+        subtitle = self.build_output_path(media_path)
+        return subtitle.with_name(f"{subtitle.stem}.words.json")
+
     def resolved_model_path(self) -> Path:
         resolved = resolve_model_path(self.model_path)
         if resolved:
@@ -312,6 +319,7 @@ def load_config() -> AppConfig:
     cfg.model_path = resolve_model_path(cfg.model_path)
     if is_frozen():
         cfg.inference_device = "cpu"
+    cfg.wav2vec_align = bool(cfg.wav2vec_align)
 
     from core.external_translate import DEFAULT_TRANSLATOR_ID, get_translator, normalize_hotkey_text
 

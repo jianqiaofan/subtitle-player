@@ -7,6 +7,7 @@ from PyQt6.QtCore import Qt, QTimer, QUrl, pyqtSignal
 from PyQt6.QtGui import QDesktopServices, QDragEnterEvent, QDropEvent
 from PyQt6.QtWidgets import (
     QAbstractItemView,
+    QCheckBox,
     QComboBox,
     QDialog,
     QFileDialog,
@@ -143,6 +144,13 @@ class TranscribeWindow(QMainWindow):
         self.inference_status.setObjectName("hintLabel")
         row_device.addWidget(self.inference_status, stretch=1)
         layout.addLayout(row_device)
+
+        self.wav2vec_check = QCheckBox("wav2vec 强制对齐")
+        self.wav2vec_check.setToolTip(
+            "听写结束后再跑一遍 wav2vec，按声音重标每个词的时间。更准，也更慢。\n"
+            "首次使用会下载约 1.3GB 对齐模型（许可 CC-BY-NC）。需要已安装 torch、transformers 和 uroman。"
+        )
+        layout.addWidget(self.wav2vec_check)
 
         row_opts = QHBoxLayout()
         row_opts.addWidget(QLabel("语言"))
@@ -337,6 +345,7 @@ QLabel#modelDownloadBody a { color: #8ecaff; }
         if idx >= 0:
             self.inference_combo.setCurrentIndex(idx)
         self._refresh_inference_status()
+        self.wav2vec_check.setChecked(bool(self.config.wav2vec_align))
 
         idx = self.lang_combo.findData(self.config.language)
         if idx >= 0:
@@ -350,6 +359,7 @@ QLabel#modelDownloadBody a { color: #8ecaff; }
         self.config.model_path = self.model_edit.text().strip()
         self.config.n_threads = self.threads_spin.value()
         self.config.inference_device = self.inference_combo.currentData()
+        self.config.wav2vec_align = self.wav2vec_check.isChecked()
         self.config.language = self.lang_combo.currentData()
         self.config.output_format = self.format_combo.currentData()
         self.config.output_dir = self.output_edit.text().strip()
@@ -445,14 +455,33 @@ QLabel#modelDownloadBody a { color: #8ecaff; }
     def _remove_selected(self) -> None:
         rows = sorted({idx.row() for idx in self.file_table.selectedIndexes()}, reverse=True)
         for row in rows:
-            item = self.file_table.item(row, 0)
-            if item and item.toolTip():
-                self._file_rows.pop(item.toolTip(), None)
             self.file_table.removeRow(row)
+        self._rebuild_file_rows()
 
     def _clear_files(self) -> None:
         self.file_table.setRowCount(0)
         self._file_rows.clear()
+
+    def _rebuild_file_rows(self) -> None:
+        self._file_rows.clear()
+        for row in range(self.file_table.rowCount()):
+            item = self.file_table.item(row, 0)
+            if item and item.toolTip():
+                self._file_rows[item.toolTip()] = row
+
+    def _row_for_path(self, file_path: str) -> int | None:
+        key = str(Path(file_path).resolve())
+        row = self._file_rows.get(key)
+        if row is not None and 0 <= row < self.file_table.rowCount():
+            item = self.file_table.item(row, 0)
+            if item and item.toolTip() == key:
+                return row
+        for candidate in range(self.file_table.rowCount()):
+            item = self.file_table.item(candidate, 0)
+            if item and item.toolTip() == key:
+                self._file_rows[key] = candidate
+                return candidate
+        return None
 
     def dragEnterEvent(self, event: QDragEnterEvent) -> None:
         if event.mimeData().hasUrls():
@@ -474,12 +503,22 @@ QLabel#modelDownloadBody a { color: #8ecaff; }
         return files
 
     def _set_row_status(self, file_path: str, status: str, output: str = "") -> None:
-        row = self._file_rows.get(str(Path(file_path).resolve()))
+        row = self._row_for_path(file_path)
         if row is None:
             return
-        self.file_table.item(row, 1).setText(status)
-        if output:
-            self.file_table.item(row, 2).setText(output)
+        status_item = self.file_table.item(row, 1)
+        if status_item is None:
+            status_item = QTableWidgetItem(status)
+            self.file_table.setItem(row, 1, status_item)
+        else:
+            status_item.setText(status)
+        if not output:
+            return
+        output_item = self.file_table.item(row, 2)
+        if output_item is None:
+            self.file_table.setItem(row, 2, QTableWidgetItem(output))
+        else:
+            output_item.setText(output)
 
     def _build_transcribe_confirm_message(self, files: list[Path]) -> str:
         language = self.lang_combo.currentText()
@@ -496,6 +535,8 @@ QLabel#modelDownloadBody a { color: #8ecaff; }
             f"待处理文件：{len(files)} 个",
             f"输出目录：{output_dir}",
             f"字幕命名：视频名_{suffix}.{self.config.output_format}",
+            f"练习稿命名：视频名_{suffix}.words.json",
+            "词对齐：" + ("wav2vec 强制对齐" if self.config.wav2vec_align else "Whisper DTW"),
         ]
         if example_name:
             lines.append(f"示例文件名：{example_name}")

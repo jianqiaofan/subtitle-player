@@ -1,0 +1,269 @@
+"""听力精听的练习稿和时间计算。
+
+练习稿是 JSON。音频另给，或写在 audio 字段里（相对练习稿所在目录）。
+
+{
+  "title": "Accommodation enquiry",
+  "audio": "accommodation.wav",
+  "segments": [
+    {
+      "start": 0.0,
+      "end": 2.4,
+      "text": "Great Land hotel. How can I help you?",
+      "translation": "大地酒店。请问需要什么帮助？",
+      "words": [
+        {"text": "Great", "start": 0.12, "end": 0.48}
+      ]
+    }
+  ]
+}
+
+没有 words 时，按词长把整句时长摊开，点词仍然能跳到大致位置。
+"""
+
+from __future__ import annotations
+
+import array
+import json
+import struct
+from dataclasses import dataclass
+from pathlib import Path
+
+from core.app_paths import app_dir
+
+LEAD_IN_SEC = 0.06
+# 精听进程只播放这些音频。转写练习稿的 audio 字段也按这个范围决定要不要另存一份。
+PLAYABLE_AUDIO_SUFFIXES = (".wav", ".mp3", ".m4a", ".flac", ".ogg", ".aac", ".wma")
+
+
+@dataclass(frozen=True)
+class WordCue:
+    text: str
+    start: float
+    end: float
+
+
+@dataclass(frozen=True)
+class SentenceCue:
+    index: int
+    start: float
+    end: float
+    text: str
+    translation: str
+    words: tuple[WordCue, ...]
+
+
+@dataclass(frozen=True)
+class Transcript:
+    title: str
+    audio: str | None
+    sentences: tuple[SentenceCue, ...]
+
+
+def sample_practice() -> tuple[Path, Path] | None:
+    folder = app_dir() / "examples" / "listening"
+    audio = folder / "accommodation.wav"
+    script = folder / "accommodation.words.json"
+    if audio.is_file() and script.is_file():
+        return audio, script
+    return None
+
+
+def load_transcript(path: Path) -> Transcript:
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except json.JSONDecodeError as exc:
+        raise ValueError(f"词时间文件不是有效的 JSON：{exc}") from exc
+    if isinstance(data, list):
+        raw_segments = data
+        title = path.stem
+        audio = None
+    elif isinstance(data, dict):
+        raw_segments = data.get("segments", data.get("sentences"))
+        title = str(data.get("title") or path.stem)
+        audio_value = data.get("audio")
+        audio = audio_value if isinstance(audio_value, str) and audio_value.strip() else None
+    else:
+        raise ValueError("词时间文件的顶层必须是对象或句子数组。")
+    if not isinstance(raw_segments, list) or not raw_segments:
+        raise ValueError("词时间文件里没有句子。需要 segments 数组。")
+
+    sentences: list[SentenceCue] = []
+    for number, item in enumerate(raw_segments, start=1):
+        if not isinstance(item, dict):
+            raise ValueError(f"第 {number} 句不是对象。")
+        sentences.append(_sentence_from_item(number, item))
+    return Transcript(title.strip() or path.stem, audio, tuple(sentences))
+
+
+def resolve_audio(transcript_path: Path, transcript: Transcript) -> Path | None:
+    if transcript.audio:
+        candidate = Path(transcript.audio)
+        if not candidate.is_absolute():
+            candidate = transcript_path.parent / candidate
+        if candidate.is_file():
+            return candidate
+    stem = transcript_path.stem
+    if stem.endswith(".words"):
+        stem = stem[: -len(".words")]
+    for suffix in PLAYABLE_AUDIO_SUFFIXES:
+        candidate = transcript_path.with_name(stem + suffix)
+        if candidate.is_file():
+            return candidate
+    return None
+
+
+def click_seek(sentence: SentenceCue, word_index: int | None, origin: str) -> float:
+    """origin 为 sentence 时从句首起播；为 word 时从该词起播，并向前让出一点辅音。"""
+    if (
+        origin == "word"
+        and word_index is not None
+        and 0 <= word_index < len(sentence.words)
+    ):
+        word = sentence.words[word_index]
+        start = word.start - LEAD_IN_SEC
+        return min(max(sentence.start, start), sentence.end)
+    return sentence.start
+
+
+def word_index_at(sentence: SentenceCue, seconds: float) -> int | None:
+    if not sentence.words:
+        return None
+    for index, word in enumerate(sentence.words):
+        if word.start - 0.03 <= seconds < word.end:
+            return index
+    last = None
+    for index, word in enumerate(sentence.words):
+        if word.start <= seconds + 0.03:
+            last = index
+    return last
+
+
+def sentence_index_at(sentences: tuple[SentenceCue, ...] | list[SentenceCue], seconds: float) -> int:
+    if not sentences:
+        return -1
+    for index, sentence in enumerate(sentences):
+        if sentence.start <= seconds < sentence.end:
+            return index
+    for index, sentence in enumerate(sentences):
+        if seconds < sentence.start:
+            return max(0, index - 1)
+    return len(sentences) - 1
+
+
+def seek_settled(position: float, start: float, end: float, tolerance: float = 0.45) -> bool:
+    """播放位置已经落到这句话里。MP3 的跳转会晚一拍，未落稳时不能当成播完。"""
+    return start - tolerance <= position < end
+
+
+def next_action(
+    plays_completed: int,
+    repeats: int,
+    gap_sec: float,
+    has_next: bool,
+    lock_sentence: bool,
+) -> str:
+    """一句播完后的去向：replay、gap、advance、stop。"""
+    repeats = max(1, repeats)
+    if plays_completed < repeats:
+        return "replay"
+    if lock_sentence or not has_next:
+        return "stop"
+    if gap_sec > 0:
+        return "gap"
+    return "advance"
+
+
+def estimate_words(text: str, start: float, end: float) -> tuple[WordCue, ...]:
+    tokens = [token for token in text.split() if token.strip()]
+    if not tokens:
+        return ()
+    weights = [max(1, sum(ch.isalnum() for ch in token)) for token in tokens]
+    total = sum(weights) or 1
+    span = max(0.0, end - start)
+    cursor = start
+    words: list[WordCue] = []
+    for token, weight in zip(tokens, weights):
+        duration = span * weight / total
+        words.append(WordCue(token, cursor, cursor + duration))
+        cursor += duration
+    if words:
+        last = words[-1]
+        words[-1] = WordCue(last.text, last.start, end)
+    return tuple(words)
+
+
+def peak_level(pcm: bytes, sample_format: str, channels: int = 1) -> float:
+    """返回 0 到 1 的峰值。没有采样时返回 0。"""
+    channels = max(1, channels)
+    values = _normalized_samples(pcm, sample_format)
+    if not values:
+        return 0.0
+    # 多声道交错存储，峰值看所有采样。
+    _ = channels
+    return max(abs(value) for value in values)
+
+
+def _sentence_from_item(number: int, item: dict) -> SentenceCue:
+    try:
+        start = float(item["start"])
+        end = float(item["end"])
+    except (KeyError, TypeError, ValueError) as exc:
+        raise ValueError(f"第 {number} 句缺少有效的 start / end。") from exc
+    if end < start:
+        raise ValueError(f"第 {number} 句的结束时间早于开始时间。")
+    text = str(item.get("text") or "").strip()
+    translation = str(item.get("translation") or item.get("cn") or "").strip()
+    words = _words_from_item(number, item.get("words"))
+    if not words and text:
+        words = estimate_words(text, start, end)
+    return SentenceCue(number, start, end, text, translation, words)
+
+
+def _words_from_item(number: int, raw) -> tuple[WordCue, ...]:
+    if not raw:
+        return ()
+    if not isinstance(raw, list):
+        raise ValueError(f"第 {number} 句的 words 必须是数组。")
+    words: list[WordCue] = []
+    for word in raw:
+        if not isinstance(word, dict):
+            raise ValueError(f"第 {number} 句里有无法识别的词。")
+        text = str(word.get("text") or "").strip()
+        if not text:
+            continue
+        try:
+            start = float(word["start"])
+            end = float(word.get("end", start))
+        except (KeyError, TypeError, ValueError) as exc:
+            raise ValueError(f"第 {number} 句的词「{text}」缺少时间。") from exc
+        if end < start:
+            end = start
+        words.append(WordCue(text, start, end))
+    return tuple(words)
+
+
+def _normalized_samples(pcm: bytes, sample_format: str) -> list[float]:
+    kind = sample_format.lower()
+    if kind == "int16":
+        usable = pcm[: len(pcm) - (len(pcm) % 2)]
+        if not usable:
+            return []
+        samples = array.array("h")
+        samples.frombytes(usable)
+        return [sample / 32768.0 for sample in samples]
+    if kind == "int32":
+        count = len(pcm) // 4
+        if count == 0:
+            return []
+        samples = struct.unpack("<" + "i" * count, pcm[: count * 4])
+        return [sample / 2147483648.0 for sample in samples]
+    if kind == "float":
+        count = len(pcm) // 4
+        if count == 0:
+            return []
+        samples = struct.unpack("<" + "f" * count, pcm[: count * 4])
+        return [float(sample) for sample in samples]
+    if kind == "uint8":
+        return [(byte - 128) / 128.0 for byte in pcm]
+    return []

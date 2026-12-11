@@ -10,7 +10,7 @@ class CaptureModule(SubtitleModule):
     info = ModuleInfo(
         key="capture",
         title="音频抓取",
-        summary="无损内录电脑正在播放的声音，看波形，录完再选择保存位置。",
+        summary="无损内录各程序正在播放的声音，不跟随播放设备。看波形，录完再选择保存位置。",
         console_title="音频抓取 - 后台",
         order=40,
     )

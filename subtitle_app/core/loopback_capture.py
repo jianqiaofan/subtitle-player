@@ -1,12 +1,13 @@
-"""Windows WASAPI 回环内录。
+"""Windows 进程回环内录。
 
-录的是播放设备正在输出的混音，不经过麦克风。采样率沿用设备混音格式，
-样本按 32-bit float 写入 WAV，中间不再压缩。
+录的是各程序送进音频引擎的声音，不经过麦克风，也不绑定播放设备。
+采样固定为 48000 Hz、立体声、32-bit float，写入 WAV 时不再重采样。
 """
 
 from __future__ import annotations
 
 import array
+import os
 import struct
 import threading
 import uuid
@@ -14,25 +15,11 @@ from collections import deque
 from dataclasses import dataclass
 from pathlib import Path
 
+from core.process_loopback import CAPTURE_CHANNELS, CAPTURE_RATE, ProcessLoopbackError, ProcessLoopbackSession
+
 
 class LoopbackError(RuntimeError):
     pass
-
-
-@dataclass(frozen=True)
-class LoopbackDevice:
-    index: int
-    name: str
-    sample_rate: int
-    channels: int
-    is_default: bool = False
-    device_id: str = ""
-
-    @property
-    def label(self) -> str:
-        cleaned = self.name.replace("[Loopback]", "").replace("(loopback)", "").strip()
-        suffix = " · 当前默认输出" if self.is_default else ""
-        return f"{cleaned}{suffix}"
 
 
 @dataclass(frozen=True)
@@ -79,14 +66,14 @@ class FloatWavWriter:
 
 class LoopbackRecorder:
     def __init__(self) -> None:
-        self.sample_rate = 0
-        self.channels = 0
+        self.sample_rate = CAPTURE_RATE
+        self.channels = CAPTURE_CHANNELS
         self.path: Path | None = None
         self._chunk_frames = 1024
-        self._device: LoopbackDevice | None = None
         self._writer: FloatWavWriter | None = None
         self._thread: threading.Thread | None = None
         self._stop = threading.Event()
+        self._ready = threading.Event()
         self._lock = threading.Lock()
         self._running = False
         self._frames = 0
@@ -100,18 +87,17 @@ class LoopbackRecorder:
         with self._lock:
             return self._running
 
-    def start(self, device: LoopbackDevice, directory: Path) -> Path:
+    def start(self, directory: Path) -> Path:
         if self.is_running:
             raise LoopbackError("已经在录音")
-        _import_soundcard()
         directory.mkdir(parents=True, exist_ok=True)
         path = directory / f".capture-{uuid.uuid4().hex}.wav"
         self.path = path
-        self.sample_rate = device.sample_rate
-        self.channels = device.channels
-        self._device = device
-        self._writer = FloatWavWriter(path, device.channels, device.sample_rate)
+        self.sample_rate = CAPTURE_RATE
+        self.channels = CAPTURE_CHANNELS
+        self._writer = FloatWavWriter(path, self.channels, self.sample_rate)
         self._stop.clear()
+        self._ready.clear()
         with self._lock:
             self._running = True
             self._frames = 0
@@ -121,13 +107,24 @@ class LoopbackRecorder:
             self._overview.clear()
         self._thread = threading.Thread(target=self._loop, name="loopback-capture", daemon=True)
         self._thread.start()
+        if not self._ready.wait(8):
+            self.stop()
+            self._discard_file()
+            raise LoopbackError("内录启动超时。")
+        with self._lock:
+            error = self._error
+            running = self._running
+        if error or not running:
+            self.stop()
+            self._discard_file()
+            raise LoopbackError(error or "内录没有启动。")
         return path
 
     def stop(self) -> Path | None:
         self._stop.set()
         thread = self._thread
         if thread is not None and thread.is_alive() and thread is not threading.current_thread():
-            thread.join(timeout=5)
+            thread.join(timeout=8)
         if thread is None or not thread.is_alive():
             self._close_writer()
         return self.path
@@ -146,38 +143,45 @@ class LoopbackRecorder:
             )
 
     def _loop(self) -> None:
+        session: ProcessLoopbackSession | None = None
         try:
-            soundcard = _import_soundcard()
-            microphone = soundcard.get_microphone(id=self._device.device_id, include_loopback=True)
-            with microphone.recorder(
-                samplerate=self.sample_rate,
-                channels=self.channels,
-                blocksize=self._chunk_frames,
-            ) as recorder:
-                while not self._stop.is_set():
-                    data = recorder.record(numframes=self._chunk_frames)
-                    payload = _float_bytes(data)
-                    if not payload:
-                        continue
-                    writer = self._writer
-                    if writer is not None:
-                        writer.write(payload)
-                    peak = pcm_float_peak(payload)
-                    frames = len(payload) // (self.channels * 4)
-                    with self._lock:
-                        self._frames += frames
-                        self._peak = peak
-                        self._live.append(peak)
-                        self._overview.append(peak)
-                        if len(self._overview) > 1200:
-                            self._overview[:] = self._overview[::2]
+            session = ProcessLoopbackSession(os.getpid())
+            session.open()
+            self._ready.set()
+            frame_bytes = self.channels * 4
+            while not self._stop.is_set():
+                payload = session.read()
+                if not payload:
+                    continue
+                writer = self._writer
+                if writer is not None:
+                    writer.write(payload)
+                self._note_levels(payload, frame_bytes)
         except Exception as exc:
+            message = str(exc) or exc.__class__.__name__
+            if isinstance(exc, ProcessLoopbackError):
+                message = str(exc)
             with self._lock:
-                self._error = str(exc)
+                self._error = message
         finally:
+            if session is not None:
+                session.close()
             self._close_writer()
+            self._ready.set()
+
+    def _note_levels(self, payload: bytes, frame_bytes: int) -> None:
+        step = self._chunk_frames * frame_bytes
+        for offset in range(0, len(payload), step):
+            piece = payload[offset : offset + step]
+            peak = pcm_float_peak(piece)
+            frames = len(piece) // frame_bytes
             with self._lock:
-                self._running = False
+                self._frames += frames
+                self._peak = peak
+                self._live.append(peak)
+                self._overview.append(peak)
+                if len(self._overview) > 1200:
+                    self._overview[:] = self._overview[::2]
 
     def _close_writer(self) -> None:
         writer = self._writer
@@ -187,29 +191,11 @@ class LoopbackRecorder:
         with self._lock:
             self._running = False
 
-
-def list_loopback_devices() -> list[LoopbackDevice]:
-    soundcard = _import_soundcard()
-    default = soundcard.default_speaker()
-    default_id = str(getattr(default, "id", "") or "")
-    devices: list[LoopbackDevice] = []
-    for index, speaker in enumerate(soundcard.all_speakers()):
-        rate, channels = _engine_format(speaker)
-        if channels < 1:
-            continue
-        device_id = str(getattr(speaker, "id", "") or speaker.name)
-        devices.append(
-            LoopbackDevice(
-                index=index,
-                name=str(speaker.name),
-                sample_rate=rate,
-                channels=channels,
-                is_default=device_id == default_id,
-                device_id=device_id,
-            )
-        )
-    devices.sort(key=lambda item: (not item.is_default, item.name.casefold()))
-    return devices
+    def _discard_file(self) -> None:
+        path = self.path
+        self.path = None
+        if path is not None:
+            path.unlink(missing_ok=True)
 
 
 def pcm_float_peak(data: bytes) -> float:
@@ -232,53 +218,6 @@ def peak_to_db(peak: float) -> float:
     import math
 
     return max(-96.0, 20.0 * math.log10(min(peak, 1.0)))
-
-
-def _import_soundcard():
-    try:
-        import soundcard
-    except ImportError as exc:
-        raise LoopbackError(
-            "没有安装内录组件 soundcard。请在 subtitle_app 目录运行「安装依赖.bat」。"
-        ) from exc
-    return soundcard
-
-
-def _engine_format(speaker) -> tuple[int, int]:
-    """读取播放设备混音格式。读不到时退回 48000 Hz 和设备声道数。"""
-    fallback_channels = int(getattr(speaker, "channels", 2) or 2)
-    try:
-        import soundcard.mediafoundation as mf
-
-        pointer = speaker._device_ptr()
-        store = mf._ffi.new("IPropertyStore **")
-        status = pointer[0][0].lpVtbl.OpenPropertyStore(pointer[0], 0, store)
-        mf._com.release(pointer)
-        mf._com.check_error(status)
-        prop = mf._PropVariant()
-        key = mf._ffi.new(
-            "PROPERTYKEY *",
-            [[0xF19F064D, 0x082C, 0x4E27, [0xBC, 0x73, 0x68, 0x82, 0xA1, 0xBB, 0x8E, 0x4C]], 0],
-        )
-        status = store[0][0].lpVtbl.GetValue(store[0], key, prop.ptr)
-        mf._com.release(store)
-        mf._com.check_error(status)
-        blob = mf._ffi.cast("BLOB_PROPVARIANT *", prop.ptr)
-        wave = mf._ffi.cast("WAVEFORMATEX *", blob[0].blob.pBlobData)
-        rate = int(wave[0].nSamplesPerSec) or 48000
-        channels = int(wave[0].nChannels) or fallback_channels
-        return rate, channels
-    except Exception:
-        return 48000, fallback_channels
-
-
-def _float_bytes(data) -> bytes:
-    import numpy as np
-
-    samples = np.ascontiguousarray(data, dtype=np.float32)
-    if samples.size == 0:
-        return b""
-    return samples.tobytes()
 
 
 def _float_wav_header(channels: int, sample_rate: int, data_bytes: int) -> bytes:

@@ -1,4 +1,4 @@
-"""音频抓取窗口：WASAPI 内录、实时波形、录完再落盘。"""
+"""音频抓取窗口：进程回环内录、实时波形、录完再落盘。"""
 
 from __future__ import annotations
 
@@ -48,13 +48,7 @@ from core.capture_edit import (
     map_frame_after_restore,
     read_float_wav,
 )
-from core.loopback_capture import (
-    LoopbackDevice,
-    LoopbackError,
-    LoopbackRecorder,
-    list_loopback_devices,
-    peak_to_db,
-)
+from core.loopback_capture import CAPTURE_CHANNELS, CAPTURE_RATE, LoopbackError, LoopbackRecorder, peak_to_db
 from gui.styles import DARK_STYLE
 from gui.wave_stage import WaveStage
 
@@ -563,7 +557,6 @@ class CaptureWindow(QMainWindow):
         self.resize(1080, 920)
         self.setStyleSheet(DARK_STYLE + CAPTURE_STYLE)
         self._recorder = LoopbackRecorder()
-        self._devices: list[LoopbackDevice] = []
         self._name_edited = False
         self._take_ready = False
         self._suggested_name = _suggested_name()
@@ -595,7 +588,7 @@ class CaptureWindow(QMainWindow):
         layout.setContentsMargins(28, 22, 28, 20)
         layout.setSpacing(14)
         layout.addWidget(self._build_header())
-        layout.addWidget(self._build_device_row())
+        layout.addWidget(self._build_source_row())
         self._stack = QStackedWidget()
         self._wave = WaveformView()
         self._wave.playheadPicked.connect(self._on_playhead_picked)
@@ -616,7 +609,7 @@ class CaptureWindow(QMainWindow):
         layout.addWidget(self._build_record_row())
         layout.addWidget(self._build_transport())
         layout.addWidget(self._build_save_card())
-        self._status = QLabel("选择播放设备后开始。录的是系统正在播出的声音。")
+        self._status = QLabel("点录音开始。录的是各程序正在播放的声音，不跟随播放设备。")
         self._status.setObjectName("captureHint")
         self._status.setWordWrap(True)
         self._status.setTextFormat(Qt.TextFormat.RichText)
@@ -632,7 +625,6 @@ class CaptureWindow(QMainWindow):
         self._play_timer = QTimer(self)
         self._play_timer.setInterval(20)
         self._play_timer.timeout.connect(self._feed_playback)
-        self._reload_devices()
         self._apply_saved_directory()
         _sweep_temp_files()
 
@@ -644,23 +636,24 @@ class CaptureWindow(QMainWindow):
         title = QLabel("音频抓取")
         title.setObjectName("captureTitle")
         layout.addWidget(title)
-        hint = QLabel("无损内录电脑正在播放的声音，不使用麦克风。临时文件在确认保存后才会移动到你选的位置。")
+        hint = QLabel("无损内录各程序正在播放的声音，不使用麦克风，也不受播放设备音量和音效影响。临时文件在确认保存后才会移动到你选的位置。")
         hint.setObjectName("captureHint")
         hint.setWordWrap(True)
         layout.addWidget(hint)
         return box
 
-    def _build_device_row(self) -> QWidget:
+    def _build_source_row(self) -> QWidget:
         row = QWidget()
         layout = QHBoxLayout(row)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(10)
-        label = QLabel("播放设备")
+        label = QLabel("采集来源")
         layout.addWidget(label)
-        self._device = QComboBox()
-        self._device.currentIndexChanged.connect(self._on_device_changed)
-        layout.addWidget(self._device, 1)
-        self._format = QLabel("—")
+        note = QLabel("各程序正在播放的声音，与播放设备无关")
+        note.setObjectName("captureHint")
+        layout.addWidget(note, 1)
+        channels = "立体声" if CAPTURE_CHANNELS == 2 else f"{CAPTURE_CHANNELS} 声道"
+        self._format = QLabel(f"{CAPTURE_RATE} Hz · {channels} · 32-bit float")
         self._format.setObjectName("captureMeta")
         layout.addWidget(self._format)
         return row
@@ -828,41 +821,6 @@ class CaptureWindow(QMainWindow):
         layout.addLayout(actions)
         return card
 
-    def _reload_devices(self) -> None:
-        self._device.blockSignals(True)
-        self._device.clear()
-        self._devices = []
-        try:
-            self._devices = list_loopback_devices()
-        except LoopbackError as exc:
-            self._status.setText(str(exc))
-            self._record.setEnabled(False)
-        else:
-            if not self._devices:
-                self._status.setText("没有找到可内录的播放设备。")
-                self._record.setEnabled(False)
-            else:
-                for device in self._devices:
-                    self._device.addItem(device.label, device.index)
-                default = next((index for index, item in enumerate(self._devices) if item.is_default), 0)
-                self._device.setCurrentIndex(default)
-        self._device.blockSignals(False)
-        self._on_device_changed()
-
-    def _current_device(self) -> LoopbackDevice | None:
-        row = self._device.currentIndex()
-        if row < 0 or row >= len(self._devices):
-            return None
-        return self._devices[row]
-
-    def _on_device_changed(self) -> None:
-        device = self._current_device()
-        if device is None:
-            self._format.setText("—")
-            return
-        channels = "立体声" if device.channels == 2 else f"{device.channels} 声道"
-        self._format.setText(f"{device.sample_rate} Hz · {channels} · 32-bit float WAV")
-
     def _toggle_record(self) -> None:
         if self._recorder.is_running:
             self._stop_recording()
@@ -883,26 +841,22 @@ class CaptureWindow(QMainWindow):
         self._start_recording()
 
     def _start_recording(self) -> None:
-        device = self._current_device()
-        if device is None:
-            return
         if not self._name_edited:
             self._suggested_name = _suggested_name()
             self._show_destination()
         try:
-            self._recorder.start(device, _TEMP_DIR)
+            self._recorder.start(_TEMP_DIR)
         except LoopbackError as exc:
             QMessageBox.warning(self, "无法开始", str(exc))
             return
         except Exception as exc:
-            QMessageBox.warning(self, "无法开始", f"打开内录设备失败：\n{exc}")
+            QMessageBox.warning(self, "无法开始", f"打开内录失败：\n{exc}")
             return
         self._stop_playback()
         self._clear_editor()
         self._take_ready = False
         self._save.setEnabled(False)
         self._discard.setEnabled(False)
-        self._device.setEnabled(False)
         self._set_recording_button(True)
         self._stack.setCurrentIndex(0)
         self._wave.set_interactive(False)
@@ -910,7 +864,6 @@ class CaptureWindow(QMainWindow):
 
     def _stop_recording(self) -> None:
         self._recorder.stop()
-        self._device.setEnabled(True)
         self._set_recording_button(False)
         snapshot = self._recorder.snapshot()
         path = self._recorder.path

@@ -38,6 +38,17 @@ class FloatWavTests(unittest.TestCase):
         self.assertLess(peak_to_db(0.0), -90)
         self.assertAlmostEqual(peak_to_db(1.0), 0.0)
 
+    def test_process_loopback_struct_layout(self) -> None:
+        import ctypes
+        import sys
+
+        from core.process_loopback import AUDIOCLIENT_ACTIVATION_PARAMS, PROPVARIANT
+
+        if sys.platform != "win32":
+            self.skipTest("进程回环只在 Windows 上编译参数结构")
+        self.assertEqual(ctypes.sizeof(AUDIOCLIENT_ACTIVATION_PARAMS), 12)
+        self.assertEqual(ctypes.sizeof(PROPVARIANT), 24)
+
 
 if __name__ == "__main__":
     unittest.main()

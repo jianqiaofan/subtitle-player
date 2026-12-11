@@ -37,7 +37,6 @@ for package in (
     "jaconv",
     "pronouncing",
     "certifi",
-    "soundcard",
     "numpy",
 ):
     try:

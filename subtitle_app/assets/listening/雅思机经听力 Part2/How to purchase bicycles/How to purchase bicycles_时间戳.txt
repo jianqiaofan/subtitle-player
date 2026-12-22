@@ -1,0 +1,148 @@
+How to purchase bicycles — 逐句起始时间（Whisper medium，毫秒）
+音频时长：270.971 秒
+时间刻度来自 Whisper ggml medium 模型，最小分辨率 10 ms
+
+01. [00:00:00,000] 起始 0 ms | 结束 10000 ms
+    EN: Good afternoon, I am Helen, a cycling consultant and today I would be sharing some priceless pieces of information with you regarding bike purchases.
+    ZH: 下午好，我是海伦，是一名自行车咨询师，今天我将与大家分享一些有关自行车购买的宝贵信息。
+
+02. [00:00:11,000] 起始 11000 ms | 结束 16000 ms
+    EN: Throughout my career, I've often been asked to organize events like this.
+    ZH: 在我的职业生涯中，我经常被要求组织此类活动。
+
+03. [00:00:17,000] 起始 17000 ms | 结束 23000 ms
+    EN: And it's not surprising why – many folks are unsure about what to consider when purchasing a bike.
+    ZH: 这并不奇怪——许多人在购买自行车时不知道该考虑哪些因素。
+
+04. [00:00:24,000] 起始 24000 ms | 结束 36000 ms
+    EN: So, I thought it'd be helpful to give you a quick rundown of some prominent bike companies, what they offer, and how you can make the most of their services. Now, let's dive in!
+    ZH: 因此，我认为向大家简要介绍一些知名的自行车公司、它们提供的服务以及如何充分利用它们的服务会有所帮助。现在，让我们开始吧！
+
+05. [00:00:37,000] 起始 37000 ms | 结束 38350 ms
+    EN: First up on our list is Bike world.
+    ZH: 首先，我们来看看Bike world。
+
+06. [00:00:40,000] 起始 40000 ms | 结束 43000 ms
+    EN: This company is known for their great customer service.
+    ZH: 这家公司以其优质的客户服务而闻名。
+
+07. [00:00:44,000] 起始 44000 ms | 结束 52000 ms
+    EN: The workers there are very polite and go about their work with such happiness that makes you wonder if they are being paid a million dollars.
+    ZH: 那里的员工非常有礼貌，工作时总是面带微笑，让你不禁怀疑他们是否拿到了百万美元的薪水。
+
+08. [00:00:53,000] 起始 53000 ms | 结束 55000 ms
+    EN: Next on our list is Travel on Bike.
+    ZH: 接下来，我们来看看Travel on Bike。
+
+09. [00:00:56,000] 起始 56000 ms | 结束 70000 ms
+    EN: While they were previously recognized for their diverse selection of mountain bikes, road bikes, and hybrid bikes to meet specific needs, they now excel in providing a wide range of spare parts for repairs.
+    ZH: 虽然他们以前因其丰富的山地单车、公路单车和混合动力单车选择而闻名，但他们现在在提供各类的维修配件方面做得非常好。
+
+10. [00:01:11,000] 起始 71000 ms | 结束 78000 ms
+    EN: Whether you purchased your bike from their store or elsewhere, they are equipped to source the necessary parts for repairs.
+    ZH: 无论你是从他们的商店或其他地方购买自行车，他们都具备为维修提供必要配件的能力。
+
+11. [00:01:19,000] 起始 79000 ms | 结束 83000 ms
+    EN: The third company we would be examining today is Two Wheels.
+    ZH: 我们今天要考察的第三家公司是Two Wheels。
+
+12. [00:01:24,000] 起始 84000 ms | 结束 90000 ms
+    EN: With their discount for every member, they are able to tailor their products to cater to those with shallow pockets.
+    ZH: 由于每位会员都有折扣，他们可以为那些囊中羞涩的人量身定制产品。
+
+13. [00:01:31,000] 起始 91000 ms | 结束 94000 ms
+    EN: Their products are also quality too.
+    ZH: 他们的产品质量也很好。
+
+14. [00:01:35,000] 起始 95000 ms | 结束 106000 ms
+    EN: Good Weather Bike often opens up stores near universities, offering products known for their exceptional durability and strength, surpassing that of some competitors.
+    ZH: Good Weather Bike经常在大学附近开设商店，提供以耐用性和强度著称的产品，超越了一些竞争对手。
+
+15. [00:01:47,000] 起始 107000 ms | 结束 113000 ms
+    EN: Instead of recommending an immediate purchase, I suggest considering the option to rent one.
+    ZH: 我建议不要急于购买，而是考虑租用一个。
+
+16. [00:01:54,000] 起始 114000 ms | 结束 118000 ms
+    EN: This allows you to experience the product firsthand and assess its suitability.
+    ZH: 这可以让你亲自体验产品并评估其是否适合自己。
+
+17. [00:01:59,000] 起始 119000 ms | 结束 129000 ms
+    EN: If you really need a bike, but do not have the resources for a brand new one, you can get across to The Wright Brothers and they would fix you up with a very good second-hand bike.
+    ZH: 如果你确实需要一辆自行车，但没有足够的资金购买全新的，你可以联系The Wright Brothers，他们会为你提供一辆非常好的二手自行车。
+
+18. [00:02:10,000] 起始 130000 ms | 结束 134000 ms
+    EN: They always verify the ownership of whatever bikes that they sell.
+    ZH: 他们总是会核实所售自行车的所有权。
+
+19. [00:02:15,000] 起始 135000 ms | 结束 140000 ms
+    EN: So you can be sure there would be no legal issues with whatever bike you purchase from them.
+    ZH: 因此，你可以确保从他们那里购买的任何自行车都不会有法律问题。
+
+20. [00:02:21,000] 起始 141000 ms | 结束 148000 ms
+    EN: Magic Cycling has recently transitioned from bike repairs to offering the up-to-date bike models in town.
+    ZH: Magic Cycling最近从自行车修理转型为提供镇上最新的自行车款式。
+
+21. [00:02:29,000] 起始 149000 ms | 结束 154000 ms
+    EN: Despite the recent change, they have quickly become known for their innovative selection.
+    ZH: 尽管发生了变化，但他们很快因其创新的选择而闻名。
+
+22. [00:02:35,000] 起始 155000 ms | 结束 160000 ms
+    EN: Rest assured, you can trust in their commitment to providing top-of-the-line models for their customers.
+    ZH: 请放心，你可以信赖他们为顾客提供顶级车型的承诺。
+
+23. [00:02:41,000] 起始 161000 ms | 结束 172000 ms
+    EN: With all I have said, it is very easy to walk into any of these places and get confused by the range of products that they offer. I have experienced this a number of times.
+    ZH: 正如我所说的，走进这些地方，很容易被他们提供的各种产品所迷惑。我已经经历过很多次了。
+
+24. [00:02:53,000] 起始 173000 ms | 结束 181000 ms
+    EN: To guard against this, we have a few things to consider when we go to buy bikes which would serve as a guide for making the right choices.
+    ZH: 为了避免这种情况，当我们去购买自行车时，有一些事情需要考虑，这可以作为我们做出正确选择的指南。
+
+25. [00:03:02,000] 起始 182000 ms | 结束 192000 ms
+    EN: As an experienced salesperson, I have noticed that when customers express interest in certain models, they often inquire about the safety measures in place.
+    ZH: 作为一名有经验的销售人员，我注意到当顾客对某些型号表示出兴趣时，他们通常会询问是否有安全措施。
+
+26. [00:03:13,000] 起始 193000 ms | 结束 201000 ms
+    EN: However, there is no need for excessive concern as the latest manufacturing methods have effectively addressed potential safety risks.
+    ZH: 然而，没有必要过分担心，因为最新的制造方法已经有效地解决了潜在的安全风险。
+
+27. [00:03:22,000] 起始 202000 ms | 结束 210000 ms
+    EN: Instead of focusing on speed or cost, it is advisable to prioritize test riding a bike to ensure comfort.
+    ZH: 与其关注速度或成本，不如优先考虑试骑自行车以确保舒适。
+
+28. [00:03:31,000] 起始 211000 ms | 结束 218000 ms
+    EN: Additionally, it is important to assess the bike's structure and design if you intend to modify any parts.
+    ZH: 此外，如果你打算改装自行车，评估自行车的结构和设计也很重要。
+
+29. [00:03:39,000] 起始 219000 ms | 结束 229000 ms
+    EN: Lastly, Cycling Geek is a great option for cyclists who lack experience in choosing new bikes or are unsure about what to prioritize.
+    ZH: 最后，对于那些缺乏选择新自行车经验或不确定优先考虑什么的骑车者来说，Cycling Geek是一个不错的选择。
+
+30. [00:03:50,000] 起始 230000 ms | 结束 235000 ms
+    EN: They offer a wide range of repair equipment, ensuring that your bike is well-maintained.
+    ZH: 他们提供各种维修设备，确保您的自行车得到良好的维护。
+
+31. [00:03:56,000] 起始 236000 ms | 结束 243000 ms
+    EN: Although they used to provide free basic training and sell a variety of gear, these services are no longer available.
+    ZH: 虽然他们以前提供免费的基本培训并销售各种装备，但这些服务现已不再提供。
+
+32. [00:04:04,000] 起始 244000 ms | 结束 247000 ms
+    EN: However, they do have a selection of secondhand options.
+    ZH: 然而，他们确实提供了一些二手选项。
+
+33. [00:04:08,000] 起始 248000 ms | 结束 255000 ms
+    EN: It is worth noting that there have been some customer complaints regarding a decline in product and service quality.
+    ZH: 值得注意的是，有一些顾客投诉产品和服务质量有所下降。
+
+34. [00:04:16,000] 起始 256000 ms | 结束 259000 ms
+    EN: Again, every coin has two sides.
+    ZH: 总之，任何事物都有两面性。
+
+35. [00:04:20,000] 起始 260000 ms | 结束 263000 ms
+    EN: Alright, that wraps up what I wanted to share today.
+    ZH: 好了，今天我要分享的内容就到这里了。
+
+36. [00:04:24,000] 起始 264000 ms | 结束 270000 ms
+    EN: If you have any questions or would like more information about bike purchases, feel free to ask.
+    ZH: 如果您有任何问题或需要更多关于自行车购买的信息，请随意提问。
+

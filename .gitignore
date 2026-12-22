@@ -57,6 +57,15 @@ models/
 !examples/**/*.srt
 !examples/**/*.vtt
 
+# 听力精听的静态资料随仓库一起发布
+!subtitle_app/assets/listening/**/*.srt
+!subtitle_app/assets/listening/**/*.vtt
+!subtitle_app/assets/listening/**/*.mp3
+!subtitle_app/assets/listening/**/*.wav
+!subtitle_app/assets/listening/**/*.m4a
+!subtitle_app/assets/listening/**/*.flac
+!subtitle_app/assets/listening/**/*.ogg
+
 # IDE / 系统
 .vscode/
 .idea/

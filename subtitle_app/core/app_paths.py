@@ -49,6 +49,11 @@ def repo_root() -> Path:
     return app_dir().parent
 
 
+def listening_root() -> Path:
+    """听力精听的静态资料目录：assets/listening。"""
+    return bundle_dir() / "assets" / "listening"
+
+
 def models_dir() -> Path:
     """三个 Whisper 模型的默认位置：程序目录下的 models 子目录。"""
     if is_frozen():

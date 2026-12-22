@@ -25,7 +25,7 @@ class ListeningModule(SubtitleModule):
         return argv, ctx.app_root
 
     def create_window(self, ctx: LaunchContext):
-        from gui.listening_window import ListeningWindow
+        from gui.listening.window import ListeningWindow
 
         window = ListeningWindow()
         if ctx.initial_files:

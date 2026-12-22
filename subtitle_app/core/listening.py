@@ -70,6 +70,8 @@ def sample_practice() -> tuple[Path, Path] | None:
 
 
 def load_transcript(path: Path) -> Transcript:
+    if path.suffix.lower() in (".srt", ".vtt"):
+        return _transcript_from_subtitle(path)
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
     except json.JSONDecodeError as exc:
@@ -94,6 +96,39 @@ def load_transcript(path: Path) -> Transcript:
             raise ValueError(f"第 {number} 句不是对象。")
         sentences.append(_sentence_from_item(number, item))
     return Transcript(title.strip() or path.stem, audio, tuple(sentences))
+
+
+def _transcript_from_subtitle(path: Path) -> Transcript:
+    """SRT / VTT 练习稿：没有词时间，按词长把每句时长摊开。"""
+    from core.subtitle import load_subtitle_file
+
+    segments = load_subtitle_file(path)
+    sentences = []
+    for number, segment in enumerate(segments, start=1):
+        text, translation = _split_bilingual(segment.text)
+        if not text and not translation:
+            continue
+        words = estimate_words(text, segment.start, segment.end)
+        sentences.append(SentenceCue(number, segment.start, segment.end, text, translation, words))
+    if not sentences:
+        raise ValueError("字幕文件里没有句子。")
+    return Transcript(path.stem, None, tuple(sentences))
+
+
+def _has_cjk(text: str) -> bool:
+    return any("\u4e00" <= ch <= "\u9fff" for ch in text)
+
+
+def _split_bilingual(raw: str) -> tuple[str, str]:
+    """字幕块里常常原文和译文各占一行：含中文的行算译文，其余按原文。"""
+    original: list[str] = []
+    translated: list[str] = []
+    for line in raw.splitlines():
+        line = line.strip()
+        if not line:
+            continue
+        (translated if _has_cjk(line) else original).append(line)
+    return " ".join(original), " ".join(translated)
 
 
 def resolve_audio(transcript_path: Path, transcript: Transcript) -> Path | None:

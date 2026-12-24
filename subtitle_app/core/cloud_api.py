@@ -158,6 +158,45 @@ class CloudClient:
     def get_screenshot_image(self, video_hash: str, shot_id: str) -> bytes:
         return self._request_bytes("GET", f"/api/screenshots/{video_hash}/{shot_id}/image")
 
+    def list_listening_library(self) -> dict:
+        return self._request("GET", "/api/listening/library", auth=False)
+
+    def get_listening_test(self, test_id: int) -> dict:
+        return self._request("GET", f"/api/listening/tests/{int(test_id)}", auth=False)
+
+    def download_listening_file(self, test_id: int, relative_path: str) -> bytes:
+        return self._request_bytes(
+            "GET",
+            f"/api/listening/tests/{int(test_id)}/file?path=" + quote(relative_path, safe=""),
+            auth=False,
+        )
+
+    def put_listening_collection(self, name: str) -> dict:
+        return self._request("PUT", "/api/listening/collections", {"name": name})
+
+    def put_listening_test(self, collection: str, name: str) -> dict:
+        return self._request("PUT", "/api/listening/tests", {"collection": collection, "name": name})
+
+    def put_listening_file(self, test_id: int, relative_path: str, data: bytes) -> dict:
+        raw = self._request_bytes(
+            "PUT",
+            f"/api/listening/tests/{int(test_id)}/file?path=" + quote(relative_path, safe=""),
+            data,
+            "application/octet-stream",
+        )
+        if not raw:
+            return {}
+        try:
+            payload = json.loads(raw.decode("utf-8"))
+        except json.JSONDecodeError as exc:
+            raise CloudError("服务器返回的内容无法识别") from exc
+        if not isinstance(payload, dict):
+            raise CloudError("服务器返回的内容无法识别")
+        return payload
+
+    def keep_listening_files(self, test_id: int, paths: list[str]) -> dict:
+        return self._request("PUT", f"/api/listening/tests/{int(test_id)}/files", {"paths": paths})
+
     def _request(self, method: str, path: str, body: dict | None = None, auth: bool = True) -> dict:
         if not self.base_url.startswith(("http://", "https://")):
             raise CloudError("服务器地址需要以 http:// 或 https:// 开头")
@@ -203,28 +242,36 @@ class CloudClient:
         path: str,
         body: bytes | None = None,
         content_type: str = "",
+        auth: bool = True,
     ) -> bytes:
         if not self.base_url.startswith(("http://", "https://")):
             raise CloudError("服务器地址需要以 http:// 或 https:// 开头")
-        if not self.token:
+        if auth and not self.token:
             self.login()
         try:
-            return self._send_bytes(method, path, body, content_type)
+            return self._send_bytes(method, path, body, content_type, auth)
         except CloudError as exc:
-            if exc.status == 401:
+            if auth and exc.status == 401:
                 self.token = ""
                 self.login()
-                return self._send_bytes(method, path, body, content_type)
+                return self._send_bytes(method, path, body, content_type, auth)
             raise
 
-    def _send_bytes(self, method: str, path: str, body: bytes | None, content_type: str) -> bytes:
+    def _send_bytes(
+        self,
+        method: str,
+        path: str,
+        body: bytes | None,
+        content_type: str,
+        auth: bool = True,
+    ) -> bytes:
         request = Request(self.base_url + path, data=body, method=method)
         if content_type:
             request.add_header("Content-Type", content_type)
-        if self.token:
+        if auth and self.token:
             request.add_header("Authorization", "Bearer " + self.token)
         try:
-            with urlopen(request, timeout=60) as response:
+            with urlopen(request, timeout=120) as response:
                 return response.read()
         except HTTPError as exc:
             detail = exc.read().decode("utf-8", errors="replace")

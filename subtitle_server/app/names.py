@@ -48,6 +48,36 @@ def validate_video_stem(video_stem: str) -> str:
     return cleaned
 
 
+def validate_listening_name(name: str, label: str = "名称") -> str:
+    if not isinstance(name, str):
+        raise InvalidName(f"{label}无效")
+    cleaned = name.strip()
+    if (
+        not cleaned
+        or len(cleaned) > 255
+        or cleaned in {".", ".."}
+        or "/" in cleaned
+        or "\\" in cleaned
+        or "\x00" in cleaned
+    ):
+        raise InvalidName(f"{label}无效")
+    return cleaned
+
+
+def validate_listening_path(relative_path: str) -> str:
+    if not isinstance(relative_path, str):
+        raise InvalidName("文件路径无效")
+    cleaned = relative_path.replace("\\", "/").strip()
+    if not cleaned or len(cleaned) > 512 or cleaned.startswith("/") or "\x00" in cleaned:
+        raise InvalidName("文件路径无效")
+    parts = cleaned.split("/")
+    if any(part in {"", ".", ".."} for part in parts):
+        raise InvalidName("文件路径无效")
+    if any(len(part) > 255 for part in parts):
+        raise InvalidName("文件路径无效")
+    return "/".join(parts)
+
+
 def subtitle_stem(subtitle_name: str) -> str:
     lower = subtitle_name.lower()
     for suffix in _SUBTITLE_SUFFIXES:

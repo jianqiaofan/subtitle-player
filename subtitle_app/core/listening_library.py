@@ -18,6 +18,8 @@ class ListeningTest:
 
     name: str
     folder: Path
+    collection: str = ""
+    remote_id: int | None = None
 
     def script(self) -> Path | None:
         """练习稿：以 SRT 为准（同名 SRT 优先），没有再用 VTT / JSON。
@@ -40,8 +42,26 @@ class ListeningTest:
                 return path
         return None
 
+    def html(self) -> Path | None:
+        """试题和答案页：同名 HTML 优先，否则用文件夹里的第一份 HTML。"""
+        return find_answers_html(self.folder, self.name)
+
     def files(self) -> list[Path]:
         return sorted(path for path in self.folder.rglob("*") if path.is_file())
+
+
+def find_answers_html(folder: Path, preferred_name: str = "") -> Path | None:
+    """在试题文件夹里找试题答案 HTML。"""
+    if not folder.is_dir():
+        return None
+    files = sorted(path for path in folder.glob("*.html") if path.is_file())
+    if not files:
+        files = sorted(path for path in folder.rglob("*.html") if path.is_file())
+    if preferred_name:
+        for path in files:
+            if path.stem == preferred_name:
+                return path
+    return files[0] if files else None
 
 
 def collection_folders(root: Path) -> list[Path]:

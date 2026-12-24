@@ -54,7 +54,7 @@ The chiffon cakes there are just palatable.
 那里的雪纺蛋糕非常美味。
 
 12
-00:01:45,510 --> 00:01:57,570
+00:01:45,100 --> 00:01:57,570
 Rawlins has many factories there. Among these factories, the ones that make cakes are gaining more fame than others. Their cakes are made from pure cream, cheese, eggs, and sugar, no food additive.
 罗林斯有很多工厂。在这些工厂中，制作蛋糕的工厂比其他工厂更受欢迎。他们的蛋糕是用纯奶油、奶酪、鸡蛋和糖制成的，不含任何食品添加剂。
 

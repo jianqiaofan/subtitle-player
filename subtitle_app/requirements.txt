@@ -1,6 +1,7 @@
 # Python 3.10 ~ 3.14（Windows 64 位）
 # 升级 Python 后请重新运行「安装依赖.bat」
 PyQt6>=6.11.0
+comtypes>=1.4.0
 pywhispercpp>=1.5.0
 jieba>=0.42.1
 janome>=0.5.0

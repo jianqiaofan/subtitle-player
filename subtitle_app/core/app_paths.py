@@ -50,8 +50,13 @@ def repo_root() -> Path:
 
 
 def listening_root() -> Path:
-    """听力精听的静态资料目录：assets/listening。"""
+    """听力精听的静态资料目录：assets/listening。上传样例资料时仍可从这里取。"""
     return bundle_dir() / "assets" / "listening"
+
+
+def listening_cache_dir() -> Path:
+    """从云端下载后的听力资料缓存。播放、波形和试题 HTML 都读这里的文件。"""
+    return app_dir() / "listening-cache"
 
 
 def models_dir() -> Path:

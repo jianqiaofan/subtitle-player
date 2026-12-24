@@ -117,3 +117,56 @@ class ScreenshotShot(Base):
     notes_json: Mapped[str] = mapped_column(Text, nullable=False)
     image_hash: Mapped[str] = mapped_column(String(64), nullable=False, default="")
     disk_path: Mapped[str] = mapped_column(String(512), nullable=False, default="")
+
+
+class ListeningCollection(Base):
+    """公共听力资料集。所有用户看到同一份目录。"""
+
+    __tablename__ = "listening_collections"
+    __table_args__ = (
+        UniqueConstraint("name", name="uq_listening_collections_name"),
+        _MYSQL,
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    name: Mapped[str] = mapped_column(String(255), nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, nullable=False)
+
+
+class ListeningTestRow(Base):
+    """资料集里的一套试题。文件夹名就是试题名。"""
+
+    __tablename__ = "listening_tests"
+    __table_args__ = (
+        UniqueConstraint("collection_id", "name", name="uq_listening_tests_collection_name"),
+        Index("idx_listening_tests_collection", "collection_id"),
+        _MYSQL,
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    collection_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("listening_collections.id", ondelete="CASCADE"), nullable=False
+    )
+    name: Mapped[str] = mapped_column(String(255), nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, nullable=False)
+
+
+class ListeningFileRow(Base):
+    """一套试题里的一份文件。目录在数据库，正文在磁盘。"""
+
+    __tablename__ = "listening_files"
+    __table_args__ = (
+        UniqueConstraint("test_id", "relative_path", name="uq_listening_files_test_path"),
+        Index("idx_listening_files_test", "test_id"),
+        _MYSQL,
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    test_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("listening_tests.id", ondelete="CASCADE"), nullable=False
+    )
+    relative_path: Mapped[str] = mapped_column(String(512), nullable=False)
+    content_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    size_bytes: Mapped[int] = mapped_column(Integer, nullable=False)
+    disk_path: Mapped[str] = mapped_column(String(512), nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, nullable=False)

@@ -32,6 +32,7 @@ class _Span:
     play_number: int
     lock: bool
     anchor: float
+    replay_start: float
 
 
 class ListeningSession(QObject):
@@ -49,6 +50,7 @@ class ListeningSession(QObject):
         self._audio_path: Path | None = None
         self._rate = 1.0
         self._repeats = 1
+        self._lock_sentence = False
         self._gap = 0.0
         self._current = 0
         self._state = "idle"
@@ -137,7 +139,17 @@ class ListeningSession(QObject):
         if self._state == "playing":
             self._player.setPlaybackRate(rate)
 
-    def toggle_play(self) -> None:
+    def set_repeats(self, repeats: int) -> None:
+        """repeats 小于 1 时，当前句或选段会一直重播。"""
+        self._repeats = repeats
+
+    def set_sentence_lock(self, lock: bool) -> None:
+        """锁住当前句：播完后停在这一句，不自动进入下一句。"""
+        self._lock_sentence = lock
+        if self._span is not None:
+            self._span.lock = lock
+
+    def toggle_play(self, lock: bool = False) -> None:
         if self._transcript is None:
             return
         if self._state == "playing":
@@ -152,11 +164,13 @@ class ListeningSession(QObject):
             and self._span is not None
             and self.position() < self._span.end - 0.08
         ):
+            if lock or self._lock_sentence:
+                self._span.lock = True
             self._set_state("playing")
             self._player.play()
             return
         sentence = self._transcript.sentences[self._current]
-        self.play_sentence(self._current, sentence.start)
+        self.play_sentence(self._current, sentence.start, lock=lock or self._lock_sentence)
 
     def step(self, delta: int) -> None:
         if self._transcript is None:
@@ -168,7 +182,8 @@ class ListeningSession(QObject):
         self._current = index
         sentence = self._transcript.sentences[index]
         if playing:
-            self.play_sentence(index, sentence.start)
+            locked = self._lock_sentence or (self._span.lock if self._span is not None else False)
+            self.play_sentence(index, sentence.start, lock=locked)
             return
         self.pause()
         self._player.setPosition(int(sentence.start * 1000))
@@ -182,7 +197,34 @@ class ListeningSession(QObject):
         self._current = index
         sentence = self._transcript.sentences[index]
         anchor = min(max(sentence.start, anchor), sentence.end)
-        self._begin_span(_Span(index, anchor, sentence.end, 1, lock, anchor))
+        self.play_range(
+            index,
+            anchor,
+            sentence.end,
+            lock=lock or self._lock_sentence,
+            replay_start=sentence.start,
+        )
+
+    def play_range(
+        self,
+        index: int,
+        start: float,
+        end: float,
+        lock: bool = True,
+        replay_start: float | None = None,
+    ) -> None:
+        """播放当前句里的一段时间。重播时从 replay_start 再开始。"""
+        if self._transcript is None:
+            return
+        sentence = self.sentence(index)
+        if sentence is None:
+            return
+        self._gap_timer.stop()
+        self._current = index
+        start = min(max(sentence.start, start), max(sentence.start, sentence.end - 0.05))
+        end = min(max(start + 0.05, end), sentence.end)
+        loop_from = start if replay_start is None else min(max(sentence.start, replay_start), end)
+        self._begin_span(_Span(index, start, end, 1, lock or self._lock_sentence, start, loop_from))
 
     def play_current(self, lock: bool = True) -> None:
         sentence = self.sentence(self._current)
@@ -248,16 +290,24 @@ class ListeningSession(QObject):
         if span is None or self._transcript is None or self._state != "playing":
             return
         has_next = span.index + 1 < len(self._transcript.sentences)
-        action = next_action(span.play_number, self._repeats, self._gap, has_next, span.lock)
+        locked = span.lock or self._lock_sentence
+        action = next_action(span.play_number, self._repeats, self._gap, has_next, locked)
         if action == "replay":
-            sentence = self._transcript.sentences[span.index]
             self._begin_span(
-                _Span(span.index, sentence.start, sentence.end, span.play_number + 1, span.lock, span.anchor)
+                _Span(
+                    span.index,
+                    span.replay_start,
+                    span.end,
+                    span.play_number + 1,
+                    span.lock,
+                    span.replay_start,
+                    span.replay_start,
+                )
             )
             return
         if action == "advance":
             nxt = self._transcript.sentences[span.index + 1]
-            self._begin_span(_Span(span.index + 1, nxt.start, nxt.end, 1, False, nxt.start))
+            self._begin_span(_Span(span.index + 1, nxt.start, nxt.end, 1, False, nxt.start, nxt.start))
             return
         if action == "gap":
             self._set_state("gap")
@@ -275,7 +325,7 @@ class ListeningSession(QObject):
             self._set_state("paused")
             return
         sentence = self._transcript.sentences[nxt]
-        self._begin_span(_Span(nxt, sentence.start, sentence.end, 1, False, sentence.start))
+        self._begin_span(_Span(nxt, sentence.start, sentence.end, 1, False, sentence.start, sentence.start))
 
     def _on_media_status(self, status) -> None:
         if status == QMediaPlayer.MediaStatus.EndOfMedia and self._state == "playing":

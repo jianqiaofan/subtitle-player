@@ -1,26 +1,29 @@
-"""听力精听共用的小控件：可点的句子、图标。"""
+"""听力精听共用的小控件：可点、可选的句子、图标。"""
 
 from __future__ import annotations
 
-from PyQt6.QtCore import QEvent, QPoint, Qt, pyqtSignal
+from PyQt6.QtCore import QPoint, QPointF, QRectF, Qt, QTimer, pyqtSignal
 from PyQt6.QtGui import (
     QColor,
     QFont,
+    QGuiApplication,
     QIcon,
-    QMouseEvent,
     QPainter,
+    QPainterPath,
     QPen,
     QPixmap,
     QTextCharFormat,
     QTextCursor,
 )
-from PyQt6.QtWidgets import QFrame, QTextEdit, QVBoxLayout, QWidget
+from PyQt6.QtWidgets import QFrame, QMenu, QMessageBox, QPushButton, QTextEdit, QVBoxLayout, QWidget
 
+from core.config import load_config
+from core.external_translate import get_translator, is_translator_running, send_hotkey
 from core.listening import SentenceCue
 
 
 class SentenceView(QWidget):
-    """一句可点的原文。词的字符区间用来判断点中了哪个词。"""
+    """一句可点、可拖选的原文。词的字符区间用来判断点中了哪个词。"""
 
     clicked = pyqtSignal(int)
 
@@ -111,6 +114,10 @@ class SentenceView(QWidget):
         self._fit_height()
 
     def _paint(self) -> None:
+        selection = self._edit.textCursor()
+        had_selection = selection.hasSelection()
+        anchor = selection.anchor()
+        position = selection.position()
         document = self._edit.document()
         cursor = QTextCursor(document)
         cursor.select(QTextCursor.SelectionType.Document)
@@ -130,6 +137,11 @@ class SentenceView(QWidget):
             color = "#3d6bff" if self._active else "#a0a6b0"
             size = max(12, self._font_px - 3)
             self._format_range(self._translation_range, self._format(color, size, False))
+        if had_selection:
+            restored = self._edit.textCursor()
+            restored.setPosition(anchor)
+            restored.setPosition(position, QTextCursor.MoveMode.KeepAnchor)
+            self._edit.setTextCursor(restored)
 
     def _format_range(self, span: tuple[int, int], fmt: QTextCharFormat) -> None:
         cursor = QTextCursor(self._edit.document())
@@ -161,7 +173,7 @@ class SentenceView(QWidget):
 
 
 class _ClickEdit(QTextEdit):
-    """点击落在 viewport 上，用光标位置判断点中了哪个词。"""
+    """拖动可选中文字。没有拖动时，松开鼠标仍按点中的词起播。"""
 
     clicked = pyqtSignal(int)
 
@@ -171,19 +183,357 @@ class _ClickEdit(QTextEdit):
         self.setFrameShape(QFrame.Shape.NoFrame)
         self.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
-        self.setTextInteractionFlags(Qt.TextInteractionFlag.NoTextInteraction)
-        self.setFocusPolicy(Qt.FocusPolicy.NoFocus)
-        self.viewport().setCursor(Qt.CursorShape.PointingHandCursor)
+        self.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        self.setFocusPolicy(Qt.FocusPolicy.ClickFocus)
+        self.viewport().setCursor(Qt.CursorShape.IBeamCursor)
         self.document().setDocumentMargin(2)
+        self.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+        self.customContextMenuRequested.connect(self._show_menu)
+        self._press_pos: QPoint | None = None
+        self._dragged = False
 
-    def viewportEvent(self, event) -> bool:
-        if event.type() == QEvent.Type.MouseButtonPress and isinstance(event, QMouseEvent):
-            if event.button() == Qt.MouseButton.LeftButton:
-                point = event.position().toPoint()
-                cursor = self.cursorForPosition(point)
-                self.clicked.emit(cursor.position())
-                return True
-        return super().viewportEvent(event)
+    def mousePressEvent(self, event) -> None:
+        if event.button() == Qt.MouseButton.LeftButton:
+            self._press_pos = event.position().toPoint()
+            self._dragged = False
+        super().mousePressEvent(event)
+
+    def mouseMoveEvent(self, event) -> None:
+        if self._press_pos is not None:
+            delta = event.position().toPoint() - self._press_pos
+            if delta.manhattanLength() > 4:
+                self._dragged = True
+        super().mouseMoveEvent(event)
+
+    def mouseReleaseEvent(self, event) -> None:
+        super().mouseReleaseEvent(event)
+        if event.button() != Qt.MouseButton.LeftButton:
+            return
+        dragged = self._dragged or self.textCursor().hasSelection()
+        self._press_pos = None
+        self._dragged = False
+        if dragged:
+            return
+        point = self.viewport().mapFrom(self, event.position().toPoint())
+        cursor = self.cursorForPosition(point)
+        self.clicked.emit(cursor.position())
+
+    def _selected_plain(self) -> str:
+        return self.textCursor().selectedText().replace("\u2029", "\n")
+
+    def _show_menu(self, pos: QPoint) -> None:
+        menu = QMenu(self)
+        selected = self._selected_plain()
+        copy_action = menu.addAction("复制")
+        translate_action = menu.addAction("翻译")
+        ask_action = menu.addAction("问AI")
+        has_text = bool(selected.strip())
+        copy_action.setEnabled(has_text)
+        translate_action.setEnabled(has_text)
+        ask_action.setEnabled(has_text)
+        copy_action.triggered.connect(self._copy_selection)
+        translate_action.triggered.connect(self._translate_selection)
+        ask_action.triggered.connect(self._ask_ai)
+        menu.exec(self.mapToGlobal(pos))
+
+    def _sentence_text(self) -> str:
+        parent = self.parent()
+        while parent is not None:
+            sentence = getattr(parent, "sentence", None)
+            text = getattr(sentence, "text", "")
+            if text:
+                return str(text)
+            parent = parent.parent()
+        return ""
+
+    def _ask_ai(self) -> None:
+        selected = self._selected_plain().strip()
+        if not selected:
+            return
+        from core.ask_ai import LISTENING_SYSTEM_PROMPT
+        from gui.ask_ai_dialog import open_ask_ai
+
+        open_ask_ai(
+            selected,
+            self._sentence_text(),
+            self.window(),
+            system_prompt=LISTENING_SYSTEM_PROMPT,
+        )
+
+    def _copy_selection(self) -> None:
+        text = self._selected_plain()
+        if text:
+            QGuiApplication.clipboard().setText(text)
+
+    def _translate_selection(self) -> None:
+        text = self._selected_plain()
+        if not text.strip():
+            return
+        cfg = load_config()
+        translator = get_translator(cfg.translate_app)
+        hotkey = (cfg.translate_hotkey or "").strip() or translator.default_hotkey
+        if not is_translator_running(translator):
+            QMessageBox.information(
+                self.window(),
+                translator.not_running_title,
+                translator.not_running_message,
+            )
+            return
+        QGuiApplication.clipboard().setText(text)
+        self.setFocus(Qt.FocusReason.OtherFocusReason)
+        QTimer.singleShot(80, lambda: self._send_translate_hotkey(translator.name, hotkey))
+
+    def _send_translate_hotkey(self, translator_name: str, hotkey: str) -> None:
+        if not self.textCursor().hasSelection():
+            return
+        self.setFocus(Qt.FocusReason.OtherFocusReason)
+        if send_hotkey(hotkey):
+            return
+        QMessageBox.warning(
+            self.window(),
+            "翻译失败",
+            f"无法发送{translator_name}快捷键 {hotkey}。",
+        )
+
+
+class TransportButton(QPushButton):
+    """全文泛听底部的圆形播放控件：上一句、播放/暂停、下一句。"""
+
+    _SKIP = 40
+    _PLAY = 52
+
+    def __init__(self, kind: str, tip: str, parent=None) -> None:
+        super().__init__(parent)
+        self._kind = kind
+        self.setObjectName("playButton" if kind in {"play", "pause"} else "roundButton")
+        self.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.setToolTip(tip)
+        self.setFlat(True)
+        self.setText("")
+        self._apply_size()
+
+    def set_kind(self, kind: str) -> None:
+        if kind == self._kind:
+            return
+        self._kind = kind
+        self.setObjectName("playButton" if kind in {"play", "pause"} else "roundButton")
+        self._apply_size()
+        self.update()
+
+    def enterEvent(self, event) -> None:
+        self.update()
+        super().enterEvent(event)
+
+    def leaveEvent(self, event) -> None:
+        self.update()
+        super().leaveEvent(event)
+
+    def _apply_size(self) -> None:
+        size = self._PLAY if self._kind in {"play", "pause"} else self._SKIP
+        self.setFixedSize(size, size)
+
+    def paintEvent(self, _event) -> None:
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        play = self._kind in {"play", "pause"}
+        hovered = self.underMouse() and self.isEnabled()
+        pressed = self.isDown() and self.isEnabled()
+        inset = 1.0 if play else 1.5
+        rect = QRectF(self.rect()).adjusted(inset, inset, -inset, -inset)
+
+        if not play:
+            painter.setPen(Qt.PenStyle.NoPen)
+            painter.setBrush(QColor(28, 40, 64, 22 if hovered else 16))
+            painter.drawEllipse(rect.adjusted(0.4, 1.2, -0.4, 1.4))
+
+        painter.setPen(Qt.PenStyle.NoPen)
+        painter.setBrush(self._fill(play, hovered, pressed))
+        painter.drawEllipse(rect)
+        self._draw_glyph(painter, rect, play)
+        painter.end()
+
+    def _fill(self, play: bool, hovered: bool, pressed: bool) -> QColor:
+        if not self.isEnabled():
+            return QColor("#e8edf5" if not play else "#c5d4ff")
+        if play:
+            if pressed:
+                return QColor("#2c54e0")
+            if hovered:
+                return QColor("#3564f5")
+            return QColor("#3d6bff")
+        if pressed:
+            return QColor("#e6ebf3")
+        if hovered:
+            return QColor("#f7f9fc")
+        return QColor("#ffffff")
+
+    def _draw_glyph(self, painter: QPainter, rect: QRectF, play: bool) -> None:
+        color = QColor("#ffffff" if play else ("#6d7784" if self.underMouse() else "#8b939e"))
+        if not self.isEnabled():
+            color = QColor("#b0b6c0")
+        cx = rect.center().x()
+        cy = rect.center().y()
+        if self._kind == "pause":
+            painter.setPen(Qt.PenStyle.NoPen)
+            painter.setBrush(color)
+            bar_w, bar_h, gap = 4.4, 16.0, 5.6
+            left = cx - (bar_w * 2 + gap) / 2
+            top = cy - bar_h / 2
+            painter.drawRoundedRect(QRectF(left, top, bar_w, bar_h), 1.8, 1.8)
+            painter.drawRoundedRect(QRectF(left + bar_w + gap, top, bar_w, bar_h), 1.8, 1.8)
+            return
+        if self._kind == "play":
+            path = QPainterPath()
+            path.moveTo(cx - 5.2, cy - 8.0)
+            path.lineTo(cx + 8.0, cy)
+            path.lineTo(cx - 5.2, cy + 8.0)
+            path.closeSubpath()
+            painter.setPen(Qt.PenStyle.NoPen)
+            painter.setBrush(color)
+            painter.drawPath(path)
+            return
+
+        path = QPainterPath()
+        if self._kind == "prev":
+            path.moveTo(QPointF(cx + 3.4, cy - 7.2))
+            path.lineTo(QPointF(cx - 4.0, cy))
+            path.lineTo(QPointF(cx + 3.4, cy + 7.2))
+        else:
+            path.moveTo(QPointF(cx - 3.4, cy - 7.2))
+            path.lineTo(QPointF(cx + 4.0, cy))
+            path.lineTo(QPointF(cx - 3.4, cy + 7.2))
+        pen = QPen(color)
+        pen.setWidthF(2.2)
+        pen.setCapStyle(Qt.PenCapStyle.RoundCap)
+        pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
+        painter.setPen(pen)
+        painter.setBrush(Qt.BrushStyle.NoBrush)
+        painter.drawPath(path)
+
+
+class CircleActionButton(QPushButton):
+    """逐句精听底部的圆形操作按钮：原文、跟读、回放。"""
+
+    def __init__(self, kind: str, tip: str, *, primary: bool = False, parent=None) -> None:
+        super().__init__(parent)
+        self._kind = kind
+        self._primary = primary
+        self.setObjectName("micButton" if primary else "shadowSide")
+        self.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.setToolTip(tip)
+        self.setFlat(True)
+        self.setText("")
+        size = 64 if primary else 48
+        self.setFixedSize(size, size)
+
+    def set_kind(self, kind: str) -> None:
+        if kind == self._kind:
+            return
+        self._kind = kind
+        self.update()
+
+    def enterEvent(self, event) -> None:
+        self.update()
+        super().enterEvent(event)
+
+    def leaveEvent(self, event) -> None:
+        self.update()
+        super().leaveEvent(event)
+
+    def paintEvent(self, _event) -> None:
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        hovered = self.underMouse() and self.isEnabled()
+        pressed = self.isDown() and self.isEnabled()
+        inset = 1.0 if self._primary else 1.5
+        rect = QRectF(self.rect()).adjusted(inset, inset, -inset, -inset)
+
+        if not self._primary:
+            painter.setPen(Qt.PenStyle.NoPen)
+            painter.setBrush(QColor(28, 40, 64, 22 if hovered else 16))
+            painter.drawEllipse(rect.adjusted(0.4, 1.2, -0.4, 1.4))
+
+        painter.setPen(Qt.PenStyle.NoPen)
+        painter.setBrush(self._fill(hovered, pressed))
+        painter.drawEllipse(rect)
+        self._draw_glyph(painter, rect)
+        painter.end()
+
+    def _fill(self, hovered: bool, pressed: bool) -> QColor:
+        if not self.isEnabled():
+            return QColor("#c5d4ff" if self._primary else "#e8edf5")
+        if self._primary:
+            if pressed:
+                return QColor("#2c54e0")
+            if hovered:
+                return QColor("#3564f5")
+            return QColor("#3d6bff")
+        if pressed:
+            return QColor("#e6ebf3")
+        if hovered:
+            return QColor("#f7f9fc")
+        return QColor("#ffffff")
+
+    def _draw_glyph(self, painter: QPainter, rect: QRectF) -> None:
+        if self._primary:
+            color = QColor("#ffffff" if self.isEnabled() else "#eef3ff")
+        elif not self.isEnabled():
+            color = QColor("#b0b6c0")
+        else:
+            color = QColor("#6d7784" if self.underMouse() else "#8b939e")
+        cx = rect.center().x()
+        cy = rect.center().y()
+        scale = 1.18 if self._primary else 1.0
+        if self._kind == "play":
+            path = QPainterPath()
+            path.moveTo(cx - 5.0 * scale, cy - 7.6 * scale)
+            path.lineTo(cx + 7.6 * scale, cy)
+            path.lineTo(cx - 5.0 * scale, cy + 7.6 * scale)
+            path.closeSubpath()
+            painter.setPen(Qt.PenStyle.NoPen)
+            painter.setBrush(color)
+            painter.drawPath(path)
+            return
+        if self._kind == "stop":
+            painter.setPen(Qt.PenStyle.NoPen)
+            painter.setBrush(color)
+            side = 14.0 * scale
+            painter.drawRoundedRect(QRectF(cx - side / 2, cy - side / 2, side, side), 2.4, 2.4)
+            return
+        if self._kind == "wave":
+            painter.setPen(Qt.PenStyle.NoPen)
+            painter.setBrush(color)
+            heights = (8.0, 14.0, 18.0, 11.0, 15.0)
+            bar_w, gap = 2.6, 2.4
+            total = len(heights) * bar_w + (len(heights) - 1) * gap
+            left = cx - total / 2
+            for index, height in enumerate(heights):
+                x = left + index * (bar_w + gap)
+                painter.drawRoundedRect(QRectF(x, cy - height / 2, bar_w, height), 1.2, 1.2)
+            return
+
+        pen = QPen(color)
+        pen.setWidthF(2.15 * scale)
+        pen.setCapStyle(Qt.PenCapStyle.RoundCap)
+        pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
+        painter.setPen(pen)
+        painter.setBrush(Qt.BrushStyle.NoBrush)
+        head_w = 9.2 * scale
+        head_h = 14.4 * scale
+        painter.drawRoundedRect(
+            QRectF(cx - head_w / 2, cy - 11.2 * scale, head_w, head_h),
+            head_w / 2,
+            head_w / 2,
+        )
+        painter.drawArc(
+            QRectF(cx - 8.6 * scale, cy - 5.4 * scale, 17.2 * scale, 15.2 * scale),
+            200 * 16,
+            140 * 16,
+        )
+        painter.drawLine(QPointF(cx, cy + 9.2 * scale), QPointF(cx, cy + 12.6 * scale))
+        painter.drawLine(QPointF(cx - 5.6 * scale, cy + 12.6 * scale), QPointF(cx + 5.6 * scale, cy + 12.6 * scale))
 
 
 def action_icon(kind: str, px: int, color: str) -> QIcon:

@@ -15,14 +15,22 @@ GET  /api/screenshots/{video_hash}/{shot_id}/image  下载压缩图，只给这�
 GET  /api/shares?video_hash= 其他用户分享的同一视频字幕；带 username 时返回正文
 GET  /api/library/subtitles  本人字幕列表
 GET  /api/library/tags       本人标签列表
+GET  /api/listening/library  公共听力资料目录，不必登录
+GET  /api/listening/tests/{id}  一套试题的文件清单
+GET  /api/listening/tests/{id}/file?path=  下载试题文件
+PUT  /api/listening/collections  登录后登记资料集
+PUT  /api/listening/tests     登录后登记试题
+PUT  /api/listening/tests/{id}/file?path=  登录后上传一份试题文件
+PUT  /api/listening/tests/{id}/files  登录后只保留这次列出的文件
 """
 
 from __future__ import annotations
 
 import json
 from typing import Annotated
+from urllib.parse import quote
 
-from fastapi import APIRouter, Depends, Header, HTTPException, Request
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request
 from fastapi.responses import Response
 from pydantic import BaseModel
 from sqlalchemy import select
@@ -57,6 +65,16 @@ from app.catalog import (
     sync_bundle,
 )
 from app.security import AuthError, create_token, hash_password, read_user_id, verify_password
+from app.listening_catalog import (
+    ListeningRejected,
+    keep_test_files,
+    library_document,
+    read_test_file,
+    save_test_file,
+    test_document,
+    upsert_collection,
+    upsert_test,
+)
 from app.shot_catalog import ScreenshotRejected, list_screenshot_document, read_screenshot_image, save_screenshot_image, sync_screenshot_document
 from app.storage import StorageError, absolute_path, load_document, read_bytes
 from app.tagmerge import InvalidTagDocument, document_to_dict, parse_document
@@ -116,6 +134,19 @@ class ScreenshotUpload(BaseModel):
     video_stem: str
     shots: list[ScreenshotShotIn] = []
     baseline_ids: list[str] = []
+
+
+class ListeningCollectionIn(BaseModel):
+    name: str
+
+
+class ListeningTestIn(BaseModel):
+    collection: str
+    name: str
+
+
+class ListeningKeepFiles(BaseModel):
+    paths: list[str] = []
 
 
 def get_db(request: Request):
@@ -618,3 +649,113 @@ def read_sync(
             for item in bundle["tags"]
         ],
     }
+
+
+def _listening_error(exc: Exception) -> HTTPException:
+    if isinstance(exc, InvalidName):
+        return HTTPException(status_code=400, detail=str(exc))
+    if isinstance(exc, ListeningRejected):
+        status = 404 if str(exc) in {"没有这套试题", "没有这份文件"} else 400
+        return HTTPException(status_code=status, detail=str(exc))
+    return HTTPException(status_code=500, detail="云端文件写入失败")
+
+
+@router.get("/api/listening/library")
+def listening_library(db: Session = Depends(get_db)) -> dict:
+    return library_document(db)
+
+
+@router.get("/api/listening/tests/{test_id}")
+def listening_test(test_id: int, db: Session = Depends(get_db)) -> dict:
+    try:
+        return test_document(db, test_id)
+    except ListeningRejected as exc:
+        raise _listening_error(exc) from exc
+
+
+@router.get("/api/listening/tests/{test_id}/file")
+def listening_file(
+    test_id: int,
+    path: str = Query(...),
+    db: Session = Depends(get_db),
+    settings: Settings = Depends(get_settings),
+) -> Response:
+    try:
+        data, filename = read_test_file(db, settings, test_id, path)
+    except (InvalidName, ListeningRejected) as exc:
+        raise _listening_error(exc) from exc
+    return Response(
+        content=data,
+        media_type="application/octet-stream",
+        headers={"Content-Disposition": f"attachment; filename*=UTF-8''{quote(filename)}"},
+    )
+
+
+@router.put("/api/listening/collections")
+def put_listening_collection(
+    body: ListeningCollectionIn,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict:
+    del user
+    try:
+        row = upsert_collection(db, body.name)
+    except InvalidName as exc:
+        raise _listening_error(exc) from exc
+    return {"id": row.id, "name": row.name, "updated_at": iso_z_seconds(row.updated_at)}
+
+
+@router.put("/api/listening/tests")
+def put_listening_test(
+    body: ListeningTestIn,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict:
+    del user
+    try:
+        row = upsert_test(db, body.collection, body.name)
+    except InvalidName as exc:
+        raise _listening_error(exc) from exc
+    return {
+        "id": row.id,
+        "collection_id": row.collection_id,
+        "name": row.name,
+        "updated_at": iso_z_seconds(row.updated_at),
+    }
+
+
+@router.put("/api/listening/tests/{test_id}/file")
+async def put_listening_file(
+    test_id: int,
+    request: Request,
+    path: str = Query(...),
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+    settings: Settings = Depends(get_settings),
+) -> dict:
+    del user
+    try:
+        row = save_test_file(db, settings, test_id, path, await request.body())
+    except (InvalidName, ListeningRejected) as exc:
+        raise _listening_error(exc) from exc
+    return {
+        "path": row.relative_path,
+        "size": row.size_bytes,
+        "content_hash": row.content_hash,
+        "updated_at": iso_z_seconds(row.updated_at),
+    }
+
+
+@router.put("/api/listening/tests/{test_id}/files")
+def put_listening_keep_files(
+    test_id: int,
+    body: ListeningKeepFiles,
+    request: Request,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict:
+    del user
+    try:
+        return keep_test_files(db, request.app.state.settings, test_id, list(body.paths))
+    except (InvalidName, ListeningRejected) as exc:
+        raise _listening_error(exc) from exc

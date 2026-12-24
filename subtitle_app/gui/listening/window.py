@@ -1,7 +1,7 @@
 """听力精听窗口：标题、四个标签页和练习稿入口。
 
 四个标签页各自是一个独立模块：
-- 资料列表（MaterialsPage）：扫描 assets/listening，选择当前试题
+- 资料列表（MaterialsPage）：读取云端公共听力目录，选择当前试题
 - 全文泛听（FullListenPage）：整篇原文滚动播放
 - 逐句精听（IntensivePage）：单句、跟读和录音回放
 - 试题答案（AnswersPage）：答案与解析
@@ -15,6 +15,7 @@ from pathlib import Path
 
 from PyQt6.QtCore import Qt
 from PyQt6.QtWidgets import (
+    QApplication,
     QButtonGroup,
     QHBoxLayout,
     QLabel,
@@ -26,10 +27,13 @@ from PyQt6.QtWidgets import (
     QWidget,
 )
 
+from core.cloud_api import CloudError
+from core.listening_cloud import ensure_test_cached
+from core.listening_library import ListeningTest
 from gui.listening.answers_page import AnswersPage
 from gui.listening.full_page import FullListenPage
 from gui.listening.intensive_page import IntensivePage
-from gui.listening.materials_page import MaterialsPage
+from gui.listening.materials_page import MaterialsPage, listening_client
 from gui.listening.session import ListeningSession
 from gui.listening.style import STYLE
 
@@ -140,6 +144,18 @@ class ListeningWindow(QMainWindow):
         )
         if answer != QMessageBox.StandardButton.Yes:
             return
+        QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
+        try:
+            folder = ensure_test_cached(listening_client(), test)
+        except CloudError as exc:
+            if test.folder.is_dir() and test.script() is not None:
+                folder = test.folder
+            else:
+                QMessageBox.warning(self, "无法开始", str(exc) or "无法下载这套试题")
+                return
+        finally:
+            QApplication.restoreOverrideCursor()
+        test = ListeningTest(test.name, folder, collection=test.collection, remote_id=test.remote_id)
         script = test.script()
         if script is None:
             QMessageBox.warning(self, "无法开始", f"「{test.name}」里没有找到练习稿（JSON / SRT / VTT 文件）。")

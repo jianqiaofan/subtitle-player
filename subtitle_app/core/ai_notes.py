@@ -5,7 +5,7 @@ import re
 import urllib.error
 import urllib.request
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from core.ai_notes_templates import (
@@ -160,10 +160,30 @@ def parse_messages_from_edit(text: str) -> list[dict[str, str]]:
     return messages
 
 
+# 官网标价，单位：元 / 百万 tokens。高峰为北京时间工作日 9:00-12:00、14:00-18:00。
+_BEIJING = timezone(timedelta(hours=8))
+_FLASH_PRICES = {
+    True: {"hit": 0.04, "miss": 2.0, "output": 8.0},
+    False: {"hit": 0.02, "miss": 1.0, "output": 4.0},
+}
+_PRO_PRICES = {
+    True: {"hit": 0.30, "miss": 9.0, "output": 27.0},
+    False: {"hit": 0.15, "miss": 4.5, "output": 13.5},
+}
+
+
 def call_deepseek_chat(
     config: AppConfig,
     messages: list[dict[str, str]],
 ) -> str:
+    content, _usage = call_deepseek_chat_with_usage(config, messages)
+    return content
+
+
+def call_deepseek_chat_with_usage(
+    config: AppConfig,
+    messages: list[dict[str, str]],
+) -> tuple[str, dict]:
     if not is_api_key_configured(config.deepseek_api_key):
         raise RuntimeError(
             "未配置 DeepSeek API Key。\n"
@@ -205,7 +225,39 @@ def call_deepseek_chat(
 
     if not str(content).strip():
         raise RuntimeError("DeepSeek API 返回内容为空。")
-    return str(content).strip()
+    usage = data.get("usage") if isinstance(data.get("usage"), dict) else {}
+    return str(content).strip(), usage
+
+
+def estimate_deepseek_cost(
+    model: str,
+    usage: dict,
+    now: datetime | None = None,
+) -> tuple[float, str]:
+    """按官网人民币标价估算本次费用。返回人民币金额和说明文字。"""
+    prompt_tokens = int(usage.get("prompt_tokens") or 0)
+    completion_tokens = int(usage.get("completion_tokens") or 0)
+    hit = int(usage.get("prompt_cache_hit_tokens") or 0)
+    miss = int(usage.get("prompt_cache_miss_tokens") or 0)
+    if hit + miss <= 0:
+        miss = prompt_tokens
+        hit = 0
+    peak = _is_deepseek_peak(now)
+    prices = _PRO_PRICES[peak] if "pro" in model.strip().lower() else _FLASH_PRICES[peak]
+    cost = (hit * prices["hit"] + miss * prices["miss"] + completion_tokens * prices["output"]) / 1_000_000
+    period = "高峰" if peak else "空闲"
+    text = (
+        f"本次约 {cost:.6f} 元"
+        f"（输入 {prompt_tokens} / 输出 {completion_tokens} tokens，{period}价）"
+    )
+    return cost, text
+
+
+def _is_deepseek_peak(now: datetime | None = None) -> bool:
+    current = now.astimezone(_BEIJING) if now is not None else datetime.now(_BEIJING)
+    if current.weekday() >= 5:
+        return False
+    return current.hour in {9, 10, 11, 14, 15, 16, 17}
 
 
 def _strip_markdown_fence(text: str) -> str:

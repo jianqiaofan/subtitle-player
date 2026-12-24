@@ -19,6 +19,8 @@ hidden = []
 datas = [
     (str(APP / "config.json.example"), "."),
     (str(VD / "config" / "default_settings.json"), "video_downloader/config"),
+    (str(APP / "third_party" / "webview2" / "WebView2Loader.dll"), "third_party/webview2"),
+    (str(APP / "third_party" / "webview2" / "WebView2.tlb"), "third_party/webview2"),
 ]
 binaries = []
 
@@ -67,6 +69,11 @@ hidden += [
     "gui.listening.full_page",
     "gui.listening.intensive_page",
     "gui.listening.answers_page",
+    "gui.listening.exam_browser",
+    "comtypes",
+    "comtypes.client",
+    "gui.ask_ai_dialog",
+    "core.ask_ai",
     "core.listening_library",
     "modules",
     "modules.base",

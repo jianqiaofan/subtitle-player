@@ -95,7 +95,7 @@ def load_transcript(path: Path) -> Transcript:
         if not isinstance(item, dict):
             raise ValueError(f"第 {number} 句不是对象。")
         sentences.append(_sentence_from_item(number, item))
-    return Transcript(title.strip() or path.stem, audio, tuple(sentences))
+    return Transcript(title.strip() or path.stem, audio, _stitch_sentence_ends(sentences))
 
 
 def _transcript_from_subtitle(path: Path) -> Transcript:
@@ -112,7 +112,7 @@ def _transcript_from_subtitle(path: Path) -> Transcript:
         sentences.append(SentenceCue(number, segment.start, segment.end, text, translation, words))
     if not sentences:
         raise ValueError("字幕文件里没有句子。")
-    return Transcript(path.stem, None, tuple(sentences))
+    return Transcript(path.stem, None, _stitch_sentence_ends(sentences))
 
 
 def _has_cjk(text: str) -> bool:
@@ -198,9 +198,8 @@ def next_action(
     has_next: bool,
     lock_sentence: bool,
 ) -> str:
-    """一句播完后的去向：replay、gap、advance、stop。"""
-    repeats = max(1, repeats)
-    if plays_completed < repeats:
+    """一句播完后的去向：replay、gap、advance、stop。repeats 小于 1 表示一直重播。"""
+    if repeats < 1 or plays_completed < repeats:
         return "replay"
     if lock_sentence or not has_next:
         return "stop"
@@ -237,6 +236,28 @@ def peak_level(pcm: bytes, sample_format: str, channels: int = 1) -> float:
     # 多声道交错存储，峰值看所有采样。
     _ = channels
     return max(abs(value) for value in values)
+
+
+def _stitch_sentence_ends(sentences: list[SentenceCue]) -> tuple[SentenceCue, ...]:
+    """上一句播到下一句开始。字幕结束时间偏早时，句尾的话还能播完。最后一句保持原结束时间。"""
+    if len(sentences) < 2:
+        return tuple(sentences)
+    stitched: list[SentenceCue] = []
+    for index, sentence in enumerate(sentences[:-1]):
+        next_start = sentences[index + 1].start
+        end = next_start if next_start > sentence.start else sentence.end
+        stitched.append(
+            SentenceCue(
+                sentence.index,
+                sentence.start,
+                end,
+                sentence.text,
+                sentence.translation,
+                sentence.words,
+            )
+        )
+    stitched.append(sentences[-1])
+    return tuple(stitched)
 
 
 def _sentence_from_item(number: int, item: dict) -> SentenceCue:

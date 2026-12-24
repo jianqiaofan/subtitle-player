@@ -57,6 +57,9 @@ models/
 !examples/**/*.srt
 !examples/**/*.vtt
 
+# 听力精听从云端下载后的本机缓存
+subtitle_app/listening-cache/
+
 # 听力精听的静态资料随仓库一起发布
 !subtitle_app/assets/listening/**/*.srt
 !subtitle_app/assets/listening/**/*.vtt

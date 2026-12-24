@@ -1,7 +1,7 @@
 """全文泛听标签页。
 
-上面是这一页专用的控制条（进度、起播点、语速、重复、间隔、播放、原文/译文），
-下面整篇原文滚动显示。控制条只作用于本页；具体功能后面再补。
+上面整篇原文滚动显示，下面是这一页专用的控制条（进度、播放、译文）。
+控制条只作用于本页；具体功能后面再补。
 """
 
 from __future__ import annotations
@@ -19,7 +19,7 @@ from PyQt6.QtWidgets import (
 )
 
 from gui.listening.page import ListeningPage
-from gui.listening.widgets import SentenceView
+from gui.listening.widgets import SentenceView, TransportButton
 
 
 class FullListenPage(ListeningPage):
@@ -29,7 +29,6 @@ class FullListenPage(ListeningPage):
         outer = QVBoxLayout(self)
         outer.setContentsMargins(0, 0, 0, 0)
         outer.setSpacing(0)
-        outer.addWidget(self._build_controls())
 
         self._scroll = QScrollArea()
         self._scroll.setWidgetResizable(True)
@@ -55,14 +54,15 @@ class FullListenPage(ListeningPage):
         row.addStretch()
         self._scroll.setWidget(host)
         outer.addWidget(self._scroll, 1)
+        outer.addWidget(self._build_controls())
         self._rows: list[SentenceView] = []
 
     def _build_controls(self) -> QWidget:
         bar = QFrame()
         bar.setObjectName("transport")
         layout = QVBoxLayout(bar)
-        layout.setContentsMargins(28, 10, 28, 10)
-        layout.setSpacing(6)
+        layout.setContentsMargins(28, 12, 28, 14)
+        layout.setSpacing(10)
 
         slider_row = QHBoxLayout()
         self._slider = QSlider(Qt.Orientation.Horizontal)
@@ -76,14 +76,10 @@ class FullListenPage(ListeningPage):
         layout.addLayout(slider_row)
 
         controls = QHBoxLayout()
-        controls.setSpacing(6)
-        self._prev_btn = self._round_button("◀", tip="上一句")
-        self._play_btn = QPushButton("▶")
-        self._play_btn.setObjectName("playButton")
-        self._play_btn.setFocusPolicy(Qt.FocusPolicy.NoFocus)
-        self._play_btn.setCursor(Qt.CursorShape.PointingHandCursor)
-        self._play_btn.setToolTip("播放 / 暂停")
-        self._next_btn = self._round_button("▶", tip="下一句")
+        controls.setSpacing(16)
+        self._prev_btn = TransportButton("prev", "上一句")
+        self._play_btn = TransportButton("play", "播放 / 暂停")
+        self._next_btn = TransportButton("next", "下一句")
         self._zh_btn = self._switch("译文", checked=False)
 
         self._prev_btn.clicked.connect(lambda: self._session.step(-1))
@@ -92,25 +88,23 @@ class FullListenPage(ListeningPage):
         self._zh_btn.toggled.connect(self._on_zh_toggled)
 
         controls.addStretch()
-        controls.addWidget(self._prev_btn)
-        controls.addWidget(self._play_btn)
-        controls.addWidget(self._next_btn)
+        controls.addWidget(self._prev_btn, 0, Qt.AlignmentFlag.AlignVCenter)
+        controls.addWidget(self._play_btn, 0, Qt.AlignmentFlag.AlignVCenter)
+        controls.addWidget(self._next_btn, 0, Qt.AlignmentFlag.AlignVCenter)
         controls.addStretch()
-        controls.addWidget(self._zh_btn)
+        controls.addWidget(self._zh_btn, 0, Qt.AlignmentFlag.AlignVCenter)
         layout.addLayout(controls)
         return bar
+
+    def _play_clicked(self, index: int) -> None:
+        sentence = self._session.sentence(index)
+        if sentence is None:
+            return
+        self._session.play_sentence(index, sentence.start)
 
     def _on_zh_toggled(self, checked: bool) -> None:
         for row in self._rows:
             row.set_visibility(True, checked)
-
-    def _round_button(self, text: str, tip: str) -> QPushButton:
-        button = QPushButton(text)
-        button.setObjectName("roundButton")
-        button.setFocusPolicy(Qt.FocusPolicy.NoFocus)
-        button.setCursor(Qt.CursorShape.PointingHandCursor)
-        button.setToolTip(tip)
-        return button
 
     def _switch(self, text: str, checked: bool) -> QPushButton:
         button = QPushButton(text)
@@ -122,6 +116,10 @@ class FullListenPage(ListeningPage):
         return button
 
     # ---- 会话信号 ----
+
+    def on_activated(self) -> None:
+        self._session.set_sentence_lock(False)
+        self._session.set_repeats(1)
 
     def on_transcript_changed(self) -> None:
         self.rebuild()
@@ -142,7 +140,7 @@ class FullListenPage(ListeningPage):
         self._counter.setText(f"{index + 1}/{len(self._rows)}")
 
     def on_state_changed(self, state: str) -> None:
-        self._play_btn.setText("❚❚" if state == "playing" else "▶")
+        self._play_btn.set_kind("pause" if state == "playing" else "play")
 
     def rebuild(self) -> None:
         while self._list.count():
@@ -160,7 +158,7 @@ class FullListenPage(ListeningPage):
             view = SentenceView(sentence)
             view.set_visibility(True, self._zh_btn.isChecked())
             view.clicked.connect(
-                lambda word_index, index=sentence.index - 1: self._session.play_sentence(index, sentence.start)
+                lambda _word_index, index=sentence.index - 1: self._play_clicked(index)
             )
             self._rows.append(view)
             self._list.addWidget(view)

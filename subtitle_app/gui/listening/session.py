@@ -14,11 +14,15 @@ from PyQt6.QtMultimedia import QAudioOutput, QMediaPlayer
 from core.listening import (
     SentenceCue,
     Transcript,
-    load_transcript,
     next_action,
     resolve_audio,
     seek_settled,
     word_index_at,
+)
+from core.listening_timestamps import (
+    load_transcript_with_overrides,
+    override_key,
+    save_override,
 )
 
 
@@ -108,11 +112,16 @@ class ListeningSession(QObject):
         """当前播放位置（秒）。"""
         return self._player.position() / 1000
 
+    def duration(self) -> float:
+        """整段音频时长（秒）。播放器还没读到时返回 0。"""
+        millis = self._player.duration()
+        return millis / 1000 if millis > 0 else 0.0
+
     # ---- 加载 ----
 
     def load(self, script: Path, audio: Path | None = None) -> bool:
         try:
-            transcript = load_transcript(script)
+            transcript = load_transcript_with_overrides(script)
         except (ValueError, OSError) as exc:
             self.error.emit(str(exc))
             return False
@@ -213,8 +222,9 @@ class ListeningSession(QObject):
         end: float,
         lock: bool = True,
         replay_start: float | None = None,
+        clamp_to_sentence: bool = True,
     ) -> None:
-        """播放当前句里的一段时间。重播时从 replay_start 再开始。"""
+        """播放一段时间。默认夹在当前句里；改时间戳预览时可以播句外的选区。"""
         if self._transcript is None:
             return
         sentence = self.sentence(index)
@@ -222,10 +232,46 @@ class ListeningSession(QObject):
             return
         self._gap_timer.stop()
         self._current = index
-        start = min(max(sentence.start, start), max(sentence.start, sentence.end - 0.05))
-        end = min(max(start + 0.05, end), sentence.end)
-        loop_from = start if replay_start is None else min(max(sentence.start, replay_start), end)
+        if clamp_to_sentence:
+            start = min(max(sentence.start, start), max(sentence.start, sentence.end - 0.05))
+            end = min(max(start + 0.05, end), sentence.end)
+            loop_from = start if replay_start is None else min(max(sentence.start, replay_start), end)
+        else:
+            start = max(0.0, start)
+            end = max(start + 0.05, end)
+            duration = self.duration()
+            if duration > 0:
+                end = min(end, duration)
+                start = min(start, max(0.0, end - 0.05))
+            loop_from = start if replay_start is None else max(0.0, replay_start)
         self._begin_span(_Span(index, start, end, 1, lock or self._lock_sentence, start, loop_from))
+
+    def save_sentence_times(self, index: int, start: float, end: float) -> bool:
+        """把这一句的起止时间写到本机，并立刻用于当前练习。"""
+        if self._transcript is None or self._transcript_path is None:
+            return False
+        sentence = self.sentence(index)
+        if sentence is None or end <= start:
+            return False
+        key = override_key(self._transcript_path)
+        try:
+            save_override(key, sentence.index, start, end)
+        except (OSError, ValueError) as exc:
+            self.error.emit(str(exc) or "时间戳保存失败")
+            return False
+        try:
+            self._transcript = load_transcript_with_overrides(self._transcript_path)
+        except (ValueError, OSError) as exc:
+            self.error.emit(str(exc) or "时间戳保存失败")
+            return False
+        self.pause()
+        updated = self.sentence(index)
+        if updated is not None:
+            self._player.setPosition(int(updated.start * 1000))
+        self._span = None
+        self.transcriptChanged.emit()
+        self.currentChanged.emit(index, None)
+        return True
 
     def play_current(self, lock: bool = True) -> None:
         sentence = self.sentence(self._current)

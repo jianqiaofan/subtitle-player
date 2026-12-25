@@ -13,9 +13,8 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from PyQt6.QtCore import Qt
+from PyQt6.QtCore import QObject, Qt, QThread, pyqtSignal
 from PyQt6.QtWidgets import (
-    QApplication,
     QButtonGroup,
     QHBoxLayout,
     QLabel,
@@ -44,6 +43,31 @@ _PAGES = (
     ("intensive", "逐句精听"),
     ("answers", "试题答案"),
 )
+
+
+class _DownloadJob(QThread):
+    progressed = pyqtSignal(int, int)
+    succeeded = pyqtSignal(object)
+    failed = pyqtSignal(str)
+
+    def __init__(self, test: ListeningTest, parent: QObject | None = None) -> None:
+        super().__init__(parent)
+        self._test = test
+
+    def run(self) -> None:
+        try:
+            folder = ensure_test_cached(
+                listening_client(),
+                self._test,
+                on_progress=lambda done, total: self.progressed.emit(done, total),
+            )
+        except CloudError as exc:
+            self.failed.emit(str(exc) or "无法下载这套试题")
+            return
+        except Exception as exc:
+            self.failed.emit(str(exc) or "无法下载这套试题")
+            return
+        self.succeeded.emit(folder)
 
 
 class ListeningWindow(QMainWindow):
@@ -76,6 +100,8 @@ class ListeningWindow(QMainWindow):
             self._stack.addWidget(self._pages[key])
         layout.addWidget(self._stack, 1)
         self._pages["materials"].testChosen.connect(self._on_test_chosen)
+        self._download: _DownloadJob | None = None
+        self._pending_test: ListeningTest | None = None
 
     def open_paths(self, paths: list[Path]) -> None:
         jsons = [path for path in paths if path.suffix.lower() in {".json", ".srt", ".vtt"} and path.is_file()]
@@ -136,6 +162,8 @@ class ListeningWindow(QMainWindow):
         self._pages[key].on_activated()
 
     def _on_test_chosen(self, test) -> None:
+        if self._download is not None and self._download.isRunning():
+            return
         answer = QMessageBox.question(
             self,
             "开始练习",
@@ -145,17 +173,34 @@ class ListeningWindow(QMainWindow):
         )
         if answer != QMessageBox.StandardButton.Yes:
             return
-        QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
-        try:
-            folder = ensure_test_cached(listening_client(), test)
-        except CloudError as exc:
-            if test.folder.is_dir() and test.script() is not None:
-                folder = test.folder
-            else:
-                QMessageBox.warning(self, "无法开始", str(exc) or "无法下载这套试题")
-                return
-        finally:
-            QApplication.restoreOverrideCursor()
+        materials = self._pages["materials"]
+        materials.begin_download(test)
+        self._pending_test = test
+        job = _DownloadJob(test, self)
+        job.progressed.connect(materials.set_download_progress)
+        job.succeeded.connect(self._on_test_downloaded)
+        job.failed.connect(self._on_test_download_failed)
+        self._download = job
+        job.start()
+
+    def _on_test_downloaded(self, folder: object) -> None:
+        test = self._pending_test
+        self._pending_test = None
+        self._pages["materials"].end_download()
+        if test is None or not isinstance(folder, Path):
+            return
+        self._open_cached_test(test, folder)
+
+    def _on_test_download_failed(self, message: str) -> None:
+        test = self._pending_test
+        self._pending_test = None
+        self._pages["materials"].end_download()
+        if test is not None and test.folder.is_dir() and test.script() is not None:
+            self._open_cached_test(test, test.folder)
+            return
+        QMessageBox.warning(self, "无法开始", message or "无法下载这套试题")
+
+    def _open_cached_test(self, test: ListeningTest, folder: Path) -> None:
         test = ListeningTest(test.name, folder, collection=test.collection, remote_id=test.remote_id)
         script = test.script()
         if script is None:

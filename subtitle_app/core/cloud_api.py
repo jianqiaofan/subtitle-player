@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from collections.abc import Callable
 from urllib.error import HTTPError, URLError
 from urllib.parse import quote
 from urllib.request import Request, urlopen
@@ -164,11 +165,17 @@ class CloudClient:
     def get_listening_test(self, test_id: int) -> dict:
         return self._request("GET", f"/api/listening/tests/{int(test_id)}", auth=False)
 
-    def download_listening_file(self, test_id: int, relative_path: str) -> bytes:
+    def download_listening_file(
+        self,
+        test_id: int,
+        relative_path: str,
+        on_progress: Callable[[int, int], None] | None = None,
+    ) -> bytes:
         return self._request_bytes(
             "GET",
             f"/api/listening/tests/{int(test_id)}/file?path=" + quote(relative_path, safe=""),
             auth=False,
+            on_progress=on_progress,
         )
 
     def put_listening_collection(self, name: str) -> dict:
@@ -243,18 +250,19 @@ class CloudClient:
         body: bytes | None = None,
         content_type: str = "",
         auth: bool = True,
+        on_progress: Callable[[int, int], None] | None = None,
     ) -> bytes:
         if not self.base_url.startswith(("http://", "https://")):
             raise CloudError("服务器地址需要以 http:// 或 https:// 开头")
         if auth and not self.token:
             self.login()
         try:
-            return self._send_bytes(method, path, body, content_type, auth)
+            return self._send_bytes(method, path, body, content_type, auth, on_progress)
         except CloudError as exc:
             if auth and exc.status == 401:
                 self.token = ""
                 self.login()
-                return self._send_bytes(method, path, body, content_type, auth)
+                return self._send_bytes(method, path, body, content_type, auth, on_progress)
             raise
 
     def _send_bytes(
@@ -264,6 +272,7 @@ class CloudClient:
         body: bytes | None,
         content_type: str,
         auth: bool = True,
+        on_progress: Callable[[int, int], None] | None = None,
     ) -> bytes:
         request = Request(self.base_url + path, data=body, method=method)
         if content_type:
@@ -272,12 +281,34 @@ class CloudClient:
             request.add_header("Authorization", "Bearer " + self.token)
         try:
             with urlopen(request, timeout=120) as response:
-                return response.read()
+                return _read_response(response, on_progress)
         except HTTPError as exc:
             detail = exc.read().decode("utf-8", errors="replace")
             raise CloudError(_error_message(detail, exc.code), exc.code) from exc
         except URLError as exc:
             raise CloudError(f"无法连接服务器：{exc.reason}") from exc
+
+
+def _read_response(response, on_progress: Callable[[int, int], None] | None) -> bytes:
+    if on_progress is None:
+        return response.read()
+    try:
+        total = int(response.headers.get("Content-Length") or 0)
+    except (TypeError, ValueError):
+        total = 0
+    chunks: list[bytes] = []
+    done = 0
+    on_progress(0, total)
+    while True:
+        chunk = response.read(64 * 1024)
+        if not chunk:
+            break
+        chunks.append(chunk)
+        done += len(chunk)
+        on_progress(done, total if total > 0 else done)
+    if total <= 0:
+        on_progress(done, done)
+    return b"".join(chunks)
 
 
 def _error_message(raw: str, status: int) -> str:

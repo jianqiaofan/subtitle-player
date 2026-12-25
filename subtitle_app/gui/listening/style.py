@@ -164,6 +164,53 @@ QLabel#rangeHint {
     background: transparent;
     font-size: 12px;
 }
+QPushButton#timeStampButton {
+    background: transparent;
+    color: #3d6bff;
+    border: none;
+    padding: 0;
+    font-size: 13px;
+    font-weight: 600;
+    text-align: left;
+}
+QPushButton#timeStampButton:hover {
+    color: #2c54e0;
+}
+QPushButton#timeStampButton:disabled {
+    color: #b0b6c0;
+}
+QPushButton#saveTimeButton {
+    background: #3d6bff;
+    color: white;
+    border: none;
+    border-radius: 13px;
+    padding: 4px 12px;
+    font-size: 13px;
+}
+QPushButton#saveTimeButton:hover { background: #2c54e0; }
+QPushButton#saveTimeButton:disabled {
+    background: #c5cedb;
+    color: white;
+}
+QScrollBar#waveScroll:horizontal {
+    background: #eef1f6;
+    height: 14px;
+    margin: 0;
+    border-radius: 7px;
+}
+QScrollBar#waveScroll::handle:horizontal {
+    background: #b7c3d6;
+    min-width: 28px;
+    border-radius: 6px;
+}
+QScrollBar#waveScroll::handle:horizontal:hover { background: #8fa0b8; }
+QScrollBar#waveScroll::add-line:horizontal, QScrollBar#waveScroll::sub-line:horizontal {
+    width: 0;
+    height: 0;
+}
+QScrollBar#waveScroll::add-page:horizontal, QScrollBar#waveScroll::sub-page:horizontal {
+    background: transparent;
+}
 QComboBox#repeatBox {
     background: #eef1f6;
     color: #3d4654;
@@ -183,6 +230,19 @@ QComboBox#repeatBox QAbstractItemView {
     color: #2c3138;
     selection-background-color: #e8edf5;
     border: 1px solid #e1e6ee;
+}
+QProgressBar#downloadBar {
+    background: #e8edf5;
+    border: none;
+    border-radius: 8px;
+    text-align: center;
+    color: #3d4654;
+    font-size: 11px;
+    height: 16px;
+}
+QProgressBar#downloadBar::chunk {
+    background: #3d6bff;
+    border-radius: 8px;
 }
 QLabel#pageHint {
     color: #8b939e;

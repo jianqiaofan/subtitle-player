@@ -2,16 +2,20 @@
 
 from __future__ import annotations
 
+import hashlib
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 from core.listening_cloud import (
     ListeningUpload,
     default_test_name,
     detect_upload_collections,
+    ensure_test_cached,
     tests_from_collection,
 )
+from core.listening_library import ListeningTest
 
 
 class DetectUploadCollectionsTests(unittest.TestCase):
@@ -86,6 +90,73 @@ class LibraryMappingTests(unittest.TestCase):
         self.assertEqual(tests[0].collection, "雅思机经听力 Part2")
         self.assertEqual(tests[0].remote_id, 8)
         self.assertEqual(tests[0].folder.name, "Hampshire tour")
+
+
+class _FakeListeningClient:
+    def __init__(self, files: dict[str, bytes]) -> None:
+        self.files = files
+        self.downloads: list[str] = []
+
+    def get_listening_test(self, test_id: int) -> dict:
+        return {
+            "id": test_id,
+            "files": [
+                {
+                    "path": name,
+                    "size": len(data),
+                    "content_hash": hashlib.sha256(data).hexdigest(),
+                }
+                for name, data in self.files.items()
+            ],
+        }
+
+    def download_listening_file(self, test_id: int, relative_path: str, on_progress=None) -> bytes:
+        data = self.files[relative_path]
+        self.downloads.append(relative_path)
+        if on_progress is not None:
+            on_progress(0, len(data))
+            mid = max(1, len(data) // 2)
+            on_progress(mid, len(data))
+            on_progress(len(data), len(data))
+        return data
+
+
+class EnsureCachedProgressTests(unittest.TestCase):
+    def test_progress_tracks_bytes_for_missing_files(self) -> None:
+        audio = b"ID3" + b"a" * 80
+        script = b"1\n00:00:00,000 --> 00:00:01,000\nHello\n"
+        client = _FakeListeningClient({"lesson.mp3": audio, "lesson.srt": script})
+        seen: list[tuple[int, int]] = []
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            test = ListeningTest("lesson", root / "lesson", collection="Part1", remote_id=3)
+            with patch("core.listening_cloud.cache_root", return_value=root):
+                cached = ensure_test_cached(client, test, on_progress=lambda done, total: seen.append((done, total)))
+            self.assertTrue((cached / "lesson.mp3").is_file())
+            self.assertTrue((cached / "lesson.srt").is_file())
+        total = len(audio) + len(script)
+        self.assertEqual(client.downloads, ["lesson.mp3", "lesson.srt"])
+        self.assertEqual(seen[0], (0, total))
+        self.assertEqual(seen[-1], (total, total))
+        self.assertTrue(all(done <= whole for done, whole in seen))
+        self.assertEqual([done for done, _whole in seen], sorted(done for done, _whole in seen))
+
+    def test_cached_files_skip_download_and_finish_progress(self) -> None:
+        audio = b"ID3cached"
+        script = b"cached script"
+        client = _FakeListeningClient({"lesson.mp3": audio, "lesson.srt": script})
+        seen: list[tuple[int, int]] = []
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            dest = root / "Part1" / "lesson"
+            dest.mkdir(parents=True)
+            (dest / "lesson.mp3").write_bytes(audio)
+            (dest / "lesson.srt").write_bytes(script)
+            test = ListeningTest("lesson", dest, collection="Part1", remote_id=3)
+            with patch("core.listening_cloud.cache_root", return_value=root):
+                ensure_test_cached(client, test, on_progress=lambda done, total: seen.append((done, total)))
+        self.assertEqual(client.downloads, [])
+        self.assertEqual(seen, [(0, 0), (1, 1)])
 
 
 if __name__ == "__main__":

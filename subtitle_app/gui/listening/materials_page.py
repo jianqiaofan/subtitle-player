@@ -6,12 +6,15 @@
 
 from __future__ import annotations
 
+from pathlib import Path
+
 from PyQt6.QtCore import QObject, Qt, QThread, QTimer, pyqtSignal
 from PyQt6.QtWidgets import (
     QFrame,
     QHBoxLayout,
     QLabel,
     QMessageBox,
+    QProgressBar,
     QPushButton,
     QScrollArea,
     QVBoxLayout,
@@ -109,6 +112,10 @@ class MaterialsPage(ListeningPage):
         self._current: ListeningTest | None = None
         self._collapsed: set[str] = set()
         self._played_at: dict[str, int] = {}
+        self._progress_bars: dict[str, QProgressBar] = {}
+        self._downloading_key = ""
+        self._download_done = 0
+        self._download_total = 0
         self._tick = QTimer(self)
         self._tick.setInterval(60 * 1000)
         self._tick.timeout.connect(self._refresh_played_labels)
@@ -137,8 +144,50 @@ class MaterialsPage(ListeningPage):
         return self._current
 
     def reload(self) -> None:
+        if self._downloading_key:
+            return
         self._status.setText("正在读取云端资料…")
         self._start_job(self._load_remote, self._on_library_loaded, self._on_library_failed)
+
+    def begin_download(self, test: ListeningTest) -> None:
+        self.end_download()
+        self._downloading_key = test_key(test.collection, test.name)
+        self._download_done = 0
+        self._download_total = 0
+        self._show_download_bar()
+
+    def set_download_progress(self, done: int, total: int) -> None:
+        self._download_done = max(0, done)
+        self._download_total = max(0, total)
+        self._show_download_bar()
+
+    def end_download(self) -> None:
+        key = self._downloading_key
+        self._downloading_key = ""
+        self._download_done = 0
+        self._download_total = 0
+        bar = self._progress_bars.get(key)
+        if bar is not None:
+            bar.setVisible(False)
+            bar.setValue(0)
+
+    def _show_download_bar(self) -> None:
+        bar = self._progress_bars.get(self._downloading_key)
+        if bar is None:
+            return
+        if self._download_total <= 0:
+            bar.setRange(0, 0)
+            bar.setFormat("下载中")
+            bar.setVisible(True)
+            return
+        percent = max(0, min(100, int(self._download_done * 100 / self._download_total)))
+        bar.setRange(0, 100)
+        bar.setValue(percent)
+        bar.setFormat(f"{percent}%")
+        bar.setVisible(True)
+
+    def is_downloading(self) -> bool:
+        return bool(self._downloading_key)
 
     def _load_remote(self) -> dict:
         return fetch_library(listening_client())
@@ -163,6 +212,7 @@ class MaterialsPage(ListeningPage):
     def _render(self, collections: list[tuple[str, list[ListeningTest]]], status: str) -> None:
         self._status.setText(status)
         self._played_at = load_playback()
+        self._progress_bars.clear()
         while self._list.count():
             item = self._list.takeAt(0)
             widget = item.widget()
@@ -179,6 +229,8 @@ class MaterialsPage(ListeningPage):
         for name, tests in collections:
             self._list.addWidget(self._collection_block(name, tests))
         self._list.addStretch()
+        if self._downloading_key:
+            self._show_download_bar()
 
     def _test_row(self, collection: str, test: ListeningTest) -> QWidget:
         row = QWidget()
@@ -188,6 +240,15 @@ class MaterialsPage(ListeningPage):
         layout.setSpacing(10)
         layout.addWidget(self._test_link(test), 1)
         key = test_key(collection, test.name)
+        bar = QProgressBar()
+        bar.setObjectName("downloadBar")
+        bar.setRange(0, 100)
+        bar.setValue(0)
+        bar.setTextVisible(True)
+        bar.setFixedSize(128, 16)
+        bar.setVisible(key == self._downloading_key)
+        self._progress_bars[key] = bar
+        layout.addWidget(bar)
         label = QLabel(display_last_played(self._played_at.get(key)))
         label.setObjectName("lastPlayed")
         label.setProperty("testKey", key)
@@ -258,6 +319,8 @@ class MaterialsPage(ListeningPage):
         return button
 
     def _on_test_clicked(self, test: ListeningTest) -> None:
+        if self._downloading_key:
+            return
         self._current = test
         self.testChosen.emit(test)
 

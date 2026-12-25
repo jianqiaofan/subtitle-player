@@ -4,9 +4,9 @@ from __future__ import annotations
 
 import hashlib
 import json
-from pathlib import Path
-
+from collections.abc import Callable
 from dataclasses import dataclass
+from pathlib import Path
 
 from core.app_paths import listening_cache_dir
 from core.cloud_api import CloudClient, CloudError
@@ -110,7 +110,11 @@ def fetch_library(client: CloudClient) -> dict:
     return payload
 
 
-def ensure_test_cached(client: CloudClient, test: ListeningTest) -> Path:
+def ensure_test_cached(
+    client: CloudClient,
+    test: ListeningTest,
+    on_progress: Callable[[int, int], None] | None = None,
+) -> Path:
     if test.remote_id is None:
         if test.folder.is_dir():
             return test.folder
@@ -120,6 +124,8 @@ def ensure_test_cached(client: CloudClient, test: ListeningTest) -> Path:
     folder = cache_root() / (test.collection or "未分类") / test.name
     folder.mkdir(parents=True, exist_ok=True)
     wanted: dict[str, str] = {}
+    pending: list[tuple[str, Path, int]] = []
+    total = 0
     for item in files:
         if not isinstance(item, dict):
             continue
@@ -132,13 +138,40 @@ def ensure_test_cached(client: CloudClient, test: ListeningTest) -> Path:
         dest.parent.mkdir(parents=True, exist_ok=True)
         if dest.is_file() and digest and _file_hash(dest) == digest:
             continue
-        dest.write_bytes(client.download_listening_file(test.remote_id, relative))
+        size = _file_size(item.get("size"))
+        pending.append((relative, dest, size))
+        total += size
+    done = 0
+    if on_progress is not None:
+        on_progress(0, total)
+    for relative, dest, size in pending:
+        def _report(got: int, file_total: int, already: int = done, expected: int = size) -> None:
+            if on_progress is None:
+                return
+            whole = total if total > 0 else already + (file_total or expected or got)
+            on_progress(already + got, whole)
+
+        data = client.download_listening_file(test.remote_id, relative, on_progress=_report)
+        dest.write_bytes(data)
+        done += size if size > 0 else len(data)
+        if on_progress is not None:
+            on_progress(done, total if total > 0 else done)
+    if on_progress is not None and not pending:
+        on_progress(1, 1)
     _remove_extra_files(folder, set(wanted))
     (folder / MANIFEST_NAME).write_text(
         json.dumps({"id": test.remote_id, "files": wanted}, ensure_ascii=False, indent=2) + "\n",
         encoding="utf-8",
     )
     return folder
+
+
+def _file_size(value: object) -> int:
+    try:
+        size = int(value)  # type: ignore[arg-type]
+    except (TypeError, ValueError):
+        return 0
+    return size if size > 0 else 0
 
 
 def default_test_name(audio: Path) -> str:
@@ -201,6 +234,44 @@ class ListeningUpload:
             (f"{self.test_name}{self.subtitle.suffix.lower()}", self.subtitle),
             (f"{self.test_name}{html_suffix}", self.html),
         ]
+
+
+def cached_remote_id(script: Path) -> int | None:
+    manifest = script.parent / MANIFEST_NAME
+    if not manifest.is_file():
+        return None
+    try:
+        payload = json.loads(manifest.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return None
+    remote_id = payload.get("id") if isinstance(payload, dict) else None
+    return int(remote_id) if isinstance(remote_id, int) else None
+
+
+def sync_listening_script(client: CloudClient, script: Path) -> None:
+    """把当前练习稿上传到云端，并更新本机缓存清单里的哈希。"""
+    remote_id = cached_remote_id(script)
+    if remote_id is None:
+        raise CloudError("这套试题不是从云端打开的，不能同步线上文档")
+    relative = script.name
+    client.put_listening_file(remote_id, relative, script.read_bytes())
+    manifest_path = script.parent / MANIFEST_NAME
+    try:
+        payload = json.loads(manifest_path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        payload = {"id": remote_id, "files": {}}
+    if not isinstance(payload, dict):
+        payload = {"id": remote_id, "files": {}}
+    files = payload.get("files")
+    if not isinstance(files, dict):
+        files = {}
+        payload["files"] = files
+    payload["id"] = remote_id
+    files[relative] = _file_hash(script)
+    manifest_path.write_text(
+        json.dumps(payload, ensure_ascii=False, indent=2) + "\n",
+        encoding="utf-8",
+    )
 
 
 def upload_listening_files(client: CloudClient, payload: ListeningUpload) -> str:

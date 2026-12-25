@@ -238,6 +238,79 @@ def peak_level(pcm: bytes, sample_format: str, channels: int = 1) -> float:
     return max(abs(value) for value in values)
 
 
+def retimed_sentence(sentence: SentenceCue, start: float, end: float) -> SentenceCue:
+    """把一句的起止时间改掉，词时间按新旧区间同比缩放。"""
+    start = max(0.0, float(start))
+    end = max(start + 0.05, float(end))
+    words = _rescale_words(sentence, start, end)
+    return SentenceCue(sentence.index, start, end, sentence.text, sentence.translation, words)
+
+
+def apply_time_overrides(
+    transcript: Transcript,
+    overrides: dict[int, tuple[float, float]],
+) -> Transcript:
+    """套用本机改过的句子时间。改过结束时间的句子不再拉到下一句开头。"""
+    if not overrides:
+        return transcript
+    locked_ends: set[int] = set()
+    sentences: list[SentenceCue] = []
+    for sentence in transcript.sentences:
+        item = overrides.get(sentence.index)
+        if item is None:
+            sentences.append(sentence)
+            continue
+        start, end = item
+        if end <= start:
+            sentences.append(sentence)
+            continue
+        sentences.append(retimed_sentence(sentence, start, end))
+        locked_ends.add(sentence.index)
+    stitched: list[SentenceCue] = []
+    for index, sentence in enumerate(sentences):
+        if sentence.index in locked_ends or index + 1 >= len(sentences):
+            stitched.append(sentence)
+            continue
+        next_start = sentences[index + 1].start
+        end = next_start if next_start > sentence.start else sentence.end
+        if abs(end - sentence.end) < 1e-6:
+            stitched.append(sentence)
+        else:
+            stitched.append(retimed_sentence(sentence, sentence.start, end))
+    return Transcript(transcript.title, transcript.audio, tuple(stitched))
+
+
+def sentence_edit_window(start: float, end: float, audio_duration: float = 0.0) -> tuple[float, float]:
+    """以当前句为中心，前后各加半倍句长，并夹在音频范围内。"""
+    duration = max(0.05, end - start)
+    pad = duration * 0.5
+    win_start = max(0.0, start - pad)
+    win_end = end + pad
+    if audio_duration > 0:
+        win_end = min(audio_duration, win_end)
+        if win_end <= win_start:
+            win_end = min(audio_duration, win_start + 0.05)
+    return win_start, max(win_start + 0.05, win_end)
+
+
+def _rescale_words(sentence: SentenceCue, start: float, end: float) -> tuple[WordCue, ...]:
+    if not sentence.words:
+        return estimate_words(sentence.text, start, end) if sentence.text else ()
+    old_span = sentence.end - sentence.start
+    new_span = end - start
+    if old_span <= 1e-6:
+        return estimate_words(sentence.text, start, end) if sentence.text else sentence.words
+    words: list[WordCue] = []
+    for word in sentence.words:
+        left = start + (word.start - sentence.start) / old_span * new_span
+        right = start + (word.end - sentence.start) / old_span * new_span
+        words.append(WordCue(word.text, left, max(left, right)))
+    if words:
+        last = words[-1]
+        words[-1] = WordCue(last.text, last.start, end)
+    return tuple(words)
+
+
 def _stitch_sentence_ends(sentences: list[SentenceCue]) -> tuple[SentenceCue, ...]:
     """上一句播到下一句开始。字幕结束时间偏早时，句尾的话还能播完。最后一句保持原结束时间。"""
     if len(sentences) < 2:

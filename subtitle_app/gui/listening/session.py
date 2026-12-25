@@ -42,6 +42,7 @@ class ListeningSession(QObject):
     currentChanged = pyqtSignal(int, object)  # 句子序号, 当前词序号或 None
     stateChanged = pyqtSignal(str)  # playing / paused / idle / gap
     error = pyqtSignal(str)
+    playbackStarted = pyqtSignal(object)  # 本次练习的音频 Path
 
     def __init__(self, parent=None) -> None:
         super().__init__(parent)
@@ -261,6 +262,7 @@ class ListeningSession(QObject):
         self._player.play()
         self._set_state("playing")
         self.currentChanged.emit(span.index, None)
+        self.playbackStarted.emit(self._audio_path)
 
     def _on_tick(self) -> None:
         if self._transcript is None or self._state != "playing" or self._span is None:

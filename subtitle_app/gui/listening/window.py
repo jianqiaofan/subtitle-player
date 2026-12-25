@@ -36,6 +36,7 @@ from gui.listening.intensive_page import IntensivePage
 from gui.listening.materials_page import MaterialsPage, listening_client
 from gui.listening.session import ListeningSession
 from gui.listening.style import STYLE
+from core.listening_playback import mark_played, test_key
 
 _PAGES = (
     ("materials", "资料列表"),
@@ -162,6 +163,8 @@ class ListeningWindow(QMainWindow):
             return
         if not self._session.load(script, test.audio()):
             return
+        mark_played(test_key(test.collection, test.name))
+        self._pages["materials"].on_playback_started(self._session.audio_path)
         self._title.setText(self._session.transcript.title)
         self.setWindowTitle(self._session.transcript.title)
         self._switch_page("full")

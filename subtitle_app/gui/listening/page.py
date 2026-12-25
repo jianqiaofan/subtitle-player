@@ -20,6 +20,7 @@ class ListeningPage(QWidget):
         session.transcriptChanged.connect(self.on_transcript_changed)
         session.currentChanged.connect(self.on_current_changed)
         session.stateChanged.connect(self.on_state_changed)
+        session.playbackStarted.connect(self.on_playback_started)
         self.build()
 
     def build(self) -> None:
@@ -33,6 +34,9 @@ class ListeningPage(QWidget):
 
     def on_state_changed(self, state: str) -> None:
         """播放状态变了。"""
+
+    def on_playback_started(self, audio_path: Path) -> None:
+        """这套音频开始播放了。"""
 
     def on_activated(self) -> None:
         """标签页被切到前台。"""

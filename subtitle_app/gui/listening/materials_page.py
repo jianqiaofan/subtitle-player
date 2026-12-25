@@ -6,7 +6,7 @@
 
 from __future__ import annotations
 
-from PyQt6.QtCore import QObject, Qt, QThread, pyqtSignal
+from PyQt6.QtCore import QObject, Qt, QThread, QTimer, pyqtSignal
 from PyQt6.QtWidgets import (
     QFrame,
     QHBoxLayout,
@@ -28,6 +28,7 @@ from core.listening_cloud import (
     upload_listening_files,
 )
 from core.listening_library import ListeningTest
+from core.listening_playback import display_last_played, load_playback, mark_played, test_key
 from gui.listening.page import ListeningPage
 from gui.listening.upload_dialog import UploadListeningDialog
 
@@ -106,11 +107,31 @@ class MaterialsPage(ListeningPage):
         self._scroll.setWidget(host)
         outer.addWidget(self._scroll, 1)
         self._current: ListeningTest | None = None
+        self._collapsed: set[str] = set()
+        self._played_at: dict[str, int] = {}
+        self._tick = QTimer(self)
+        self._tick.setInterval(60 * 1000)
+        self._tick.timeout.connect(self._refresh_played_labels)
+        self._tick.start()
         self._job: _CloudJob | None = None
         self.reload()
 
     def on_activated(self) -> None:
+        self._refresh_played_labels()
         self.reload()
+
+    def _refresh_played_labels(self) -> None:
+        self._played_at = load_playback()
+        for label in self.findChildren(QLabel, "lastPlayed"):
+            key = label.property("testKey")
+            label.setText(display_last_played(self._played_at.get(key)) if key else "")
+
+    def on_playback_started(self, _audio_path: Path) -> None:
+        test = self._current
+        if test is None or not (test.collection and test.name):
+            return
+        mark_played(test_key(test.collection, test.name))
+        self._refresh_played_labels()
 
     def current_test(self) -> ListeningTest | None:
         return self._current
@@ -141,6 +162,7 @@ class MaterialsPage(ListeningPage):
 
     def _render(self, collections: list[tuple[str, list[ListeningTest]]], status: str) -> None:
         self._status.setText(status)
+        self._played_at = load_playback()
         while self._list.count():
             item = self._list.takeAt(0)
             widget = item.widget()
@@ -158,23 +180,68 @@ class MaterialsPage(ListeningPage):
             self._list.addWidget(self._collection_block(name, tests))
         self._list.addStretch()
 
+    def _test_row(self, collection: str, test: ListeningTest) -> QWidget:
+        row = QWidget()
+        row.setObjectName("testRow")
+        layout = QHBoxLayout(row)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(10)
+        layout.addWidget(self._test_link(test), 1)
+        key = test_key(collection, test.name)
+        label = QLabel(display_last_played(self._played_at.get(key)))
+        label.setObjectName("lastPlayed")
+        label.setProperty("testKey", key)
+        label.setStyleSheet(
+            "QLabel#lastPlayed { background: transparent; color: #8b939e; font-size: 12px; }"
+        )
+        layout.addWidget(label)
+        return row
+
     def _collection_block(self, name: str, tests: list[ListeningTest]) -> QWidget:
         block = QFrame()
         block.setObjectName("shadowCard")
         layout = QVBoxLayout(block)
-        layout.setContentsMargins(18, 14, 18, 14)
-        layout.setSpacing(6)
-        title = QLabel(name)
-        title.setObjectName("lessonTitle")
-        layout.addWidget(title)
+        layout.setContentsMargins(18, 10, 18, 10)
+        layout.setSpacing(2)
+
+        toggle = QPushButton(name)
+        toggle.setObjectName("collectionHeader")
+        toggle.setCheckable(True)
+        toggle.setChecked(name not in self._collapsed)
+        toggle.setCursor(Qt.CursorShape.PointingHandCursor)
+        toggle.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        toggle.setStyleSheet(
+            "QPushButton#collectionHeader { background: transparent; border: none;"
+            " color: #2a2f36; font-size: 16px; font-weight: 600; text-align: left;"
+            " padding: 6px 2px; }"
+            "QPushButton#collectionHeader:hover { color: #3d6bff; }"
+        )
+        layout.addWidget(toggle)
+
+        body = QWidget(block)
+        body.setObjectName("collectionBody")
+        body.setVisible(name not in self._collapsed)
+        body_layout = QVBoxLayout(body)
+        body_layout.setContentsMargins(0, 0, 0, 0)
+        body_layout.setSpacing(6)
         if not tests:
             hint = QLabel("这个资料集里还没有试题文件夹。")
             hint.setObjectName("pageHint")
             hint.setStyleSheet("padding: 4px;")
-            layout.addWidget(hint)
-            return block
-        for test in tests:
-            layout.addWidget(self._test_link(test))
+            body_layout.addWidget(hint)
+        else:
+            for test in tests:
+                body_layout.addWidget(self._test_row(name, test))
+        layout.addWidget(body)
+
+        def _toggle(checked: bool) -> None:
+            body.setVisible(checked)
+            if checked:
+                self._collapsed.discard(name)
+            else:
+                self._collapsed.add(name)
+
+        toggle.toggled.connect(_toggle)
         return block
 
     def _test_link(self, test: ListeningTest) -> QWidget:
